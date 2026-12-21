@@ -26,19 +26,14 @@
 
 ---
 
-## Measured G2 Load Test Results (`scripts/load_test.py`)
+## G2 Load Test (`scripts/load_test.py`)
 
 Command:
 ```bash
-python scripts/load_test.py --concurrency 50
+python scripts/load_test.py --url https://<your-gateway-url> --concurrency 50
 ```
 
-Measured output (`scripts/load_test_result.json`, local ASGI with simulated 20 ms upstream SSE):
-- **Concurrency:** `50` simultaneous SSE streams (`50/50` HTTP `200`, `0` errors)
-- **Gateway Overhead (`X-Gateway-Overhead-Ms` / `Server-Timing: gw`):**
-  - **p50:** `1.32 ms`
-  - **p95:** `2.14 ms` *(Target: `< 50 ms`, Stretch: `< 15 ms`)*
-  - **p99:** `69.84 ms`
+*Status: Pending live measurement against real Redis + Postgres + LLM providers (mock/local-ASGI prototype numbers removed per zero-hallucination audit).*
 
 ---
 

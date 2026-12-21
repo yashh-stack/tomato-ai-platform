@@ -1,14 +1,12 @@
 from __future__ import annotations
 
-import asyncio
+import fakeredis.aioredis as fakeredis
 import httpx
 import orjson
 import pytest
-import fakeredis.aioredis as fakeredis
 from fastapi.testclient import TestClient
 
 from services.agent.rag import HybridPolicyRetriever
-from services.evals.runner import EvalItem
 from services.gateway.config import Settings
 from services.gateway.embeddings import LocalEmbedder
 from services.gateway.main import create_app
@@ -189,7 +187,8 @@ def test_prompts_evals_and_all_refusal_zero_div_guard():
         assert cmp_res["accuracy_delta"] == -1.0
 
 
-def test_refund_agent_e2e_and_mcp_and_ab_and_shadow():
+@pytest.mark.asyncio
+async def test_refund_agent_e2e_and_mcp_and_ab_and_shadow():
     client = _make_client()
     with client:
         team = client.post("/api/eval/team", json={"name": "agent-team", "rpm": 60, "budget_inr": 50.0}).json()
@@ -231,8 +230,8 @@ def test_refund_agent_e2e_and_mcp_and_ab_and_shadow():
         assert "z_score" in ab and "p_value" in ab
 
         # MCP tools verification ("which team spent the most yesterday?")
-        top_teams = mcp_server.top_spending_teams("yesterday")
+        top_teams = await mcp_server.top_spending_teams("yesterday")
         assert len(top_teams) >= 1
         assert top_teams[0]["team_name"] == "agent-team"
         assert mcp_server.provider_health_summary()["providers"]["groq"]["state"] == "CLOSED"
-        assert "cache_hit_rate" in mcp_server.cache_savings_report()
+        assert "cache_hit_rate" in (await mcp_server.cache_savings_report())

@@ -8,7 +8,6 @@ import asyncpg
 import orjson
 import redis.asyncio as aioredis
 
-
 STREAM_KEY = "tomato:traces"
 DLQ_KEY = "tomato:traces:dlq"
 GROUP_NAME = "tomato-workers"

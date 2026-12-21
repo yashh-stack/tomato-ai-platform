@@ -12,7 +12,6 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import httpx
-import orjson
 
 _GW_RE = re.compile(r"gw;dur=([0-9.]+)")
 _EMBED_RE = re.compile(r"embed;dur=([0-9.]+)")
@@ -70,6 +69,7 @@ async def run_load_test(base_url: str | None, concurrency: int = 50, out_path: s
     if base_url is None:
         # Local in-process ASGI benchmark with simulated 20ms upstream SSE
         import fakeredis.aioredis as fakeredis
+
         from services.gateway.config import Settings
         from services.gateway.main import create_app
 

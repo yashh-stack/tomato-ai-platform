@@ -9,10 +9,15 @@ import numpy as np
 
 
 class LocalEmbedder:
-    """Local quantized ONNX embedder (intfloat/multilingual-e5-small, 384-dim, EN+HI)."""
+    """Local quantized ONNX embedder (paraphrase-multilingual-MiniLM-L12-v2, 384-dim, EN+HI)."""
 
-    def __init__(self, model_name: str = "intfloat/multilingual-e5-small") -> None:
+    def __init__(
+        self,
+        model_name: str = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2",
+        strict: bool = False,
+    ) -> None:
         self.model_name = model_name
+        self.strict = strict
         self._model: Any = None
         self._init_attempted = False
 
@@ -25,6 +30,8 @@ class LocalEmbedder:
 
             self._model = TextEmbedding(model_name=self.model_name)
         except Exception:
+            if self.strict:
+                raise
             self._model = None
 
     def embed_sync(self, text: str) -> list[float]:

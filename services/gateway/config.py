@@ -1,4 +1,5 @@
 from functools import lru_cache
+
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -43,7 +44,7 @@ class Settings(BaseSettings):
     # Semantic Cache & Embeddings (Patch 1 & 4)
     semantic_cache_threshold: float = 0.94
     semantic_cache_ttl_seconds: int = 86400
-    embedding_model: str = "intfloat/multilingual-e5-small"
+    embedding_model: str = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
 
     # Admin
     admin_secret_token: str = "dev-admin-secret"

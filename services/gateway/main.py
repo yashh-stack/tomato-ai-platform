@@ -20,8 +20,6 @@ from services.evals.registry import PromptRegistry
 from services.evals.runner import EvalItem, EvalRunner
 from services.gateway.ab_router import compute_ab_z_test, select_ab_variant
 from services.gateway.auth import TeamStore, generate_api_key
-from services.gateway.shadow import ShadowRunner
-from services.mcp import server as mcp_server
 from services.gateway.cache import (
     SemanticCache,
     compute_response_format_hash,
@@ -58,7 +56,9 @@ from services.gateway.schemas import (
     ProvidersResponse,
     TeamRecord,
 )
+from services.gateway.shadow import ShadowRunner
 from services.gateway.telemetry import TelemetryEmitter
+from services.mcp import server as mcp_server
 from services.worker.trace_worker import TraceWorker
 
 
@@ -557,7 +557,7 @@ def create_app(
                         "model": effective_model,
                         "choices": [{"index": 0, "delta": {"content": content_text}, "finish_reason": "stop"}],
                     }
-                    yield f"data: {orjson.dumps(chunk_obj).decode('utf-8')}\n\n".encode("utf-8")
+                    yield f"data: {orjson.dumps(chunk_obj).decode('utf-8')}\n\n".encode()
                     yield b"data: [DONE]\n\n"
 
                 return StreamingResponse(cached_sse(), media_type="text/event-stream", headers=cache_headers)
@@ -786,7 +786,7 @@ def create_app(
                 except UpstreamError as err:
                     await cb.record_failure(status_code=err.status_code, is_timeout=err.is_timeout)
                     if success or not should_retry_or_fallback(err):
-                        yield f"data: {orjson.dumps({'error': {'message': err.message}}).decode('utf-8')}\n\n".encode("utf-8")
+                        yield f"data: {orjson.dumps({'error': {'message': err.message}}).decode('utf-8')}\n\n".encode()
                         yield b"data: [DONE]\n\n"
                         break
                     await backoff_with_jitter(idx)

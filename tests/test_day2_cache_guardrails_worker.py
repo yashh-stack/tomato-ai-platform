@@ -1,9 +1,9 @@
 from __future__ import annotations
 
+import fakeredis.aioredis as fakeredis
 import httpx
 import orjson
 import pytest
-import fakeredis.aioredis as fakeredis
 from fastapi.testclient import TestClient
 
 from services.gateway.config import Settings

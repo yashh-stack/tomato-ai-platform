@@ -9,7 +9,6 @@ import orjson
 from services.agent.rag import HybridPolicyRetriever
 from services.gateway.embeddings import LocalEmbedder
 
-
 DEFAULT_POLICY_DOCS = [
     {
         "id": "pol-cold-food",
@@ -182,6 +181,7 @@ class RefundAgentService:
             for tc in tool_calls:
                 fn_name = tc["function"]["name"]
                 args = orjson.loads(tc["function"]["arguments"]) if isinstance(tc["function"]["arguments"], str) else tc["function"]["arguments"]
+                out: Any
                 if fn_name == "get_order":
                     out = self.get_order(args["order_id"])
                 elif fn_name == "check_refund_eligibility":

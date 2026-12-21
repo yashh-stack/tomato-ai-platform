@@ -3,13 +3,13 @@ from __future__ import annotations
 import asyncio
 import time
 from collections import deque
-from enum import Enum
+from enum import StrEnum
 from typing import Any
 
 import orjson
 
 
-class CBState(str, Enum):
+class CBState(StrEnum):
     CLOSED = "CLOSED"
     OPEN = "OPEN"
     HALF_OPEN = "HALF_OPEN"

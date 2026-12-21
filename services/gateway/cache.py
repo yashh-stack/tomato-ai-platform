@@ -139,11 +139,10 @@ class SemanticCache:
         # 3. L2 Postgres pgvector HNSW (with hnsw.iterative_scan = 'relaxed_order')
         if self._db is not None:
             vec_literal = "[" + ",".join(f"{x:.6f}" for x in embedding) + "]"
-            async with self._db.acquire() as conn:
-                async with conn.transaction():
-                    await conn.execute("SET LOCAL hnsw.iterative_scan = 'relaxed_order'")
-                    row = await conn.fetchrow(
-                        """
+            async with self._db.acquire() as conn, conn.transaction():
+                await conn.execute("SET LOCAL hnsw.iterative_scan = 'relaxed_order'")
+                row = await conn.fetchrow(
+                    """
                         SELECT response_json, 1 - (embedding <=> $1::vector) AS sim
                         FROM semantic_cache
                         WHERE team_id = $2::uuid
@@ -156,14 +155,14 @@ class SemanticCache:
                         ORDER BY embedding <=> $1::vector
                         LIMIT 1
                         """,
-                        vec_literal,
-                        team_id,
-                        model_policy,
-                        effective_model,
-                        prompt_version,
-                        max_tokens,
-                        response_format_hash,
-                    )
+                    vec_literal,
+                    team_id,
+                    model_policy,
+                    effective_model,
+                    prompt_version,
+                    max_tokens,
+                    response_format_hash,
+                )
             if row and float(row["sim"]) >= self.threshold:
                 if self._redis is not None:
                     await self._redis.incr("tomato:metrics:cache_hits")

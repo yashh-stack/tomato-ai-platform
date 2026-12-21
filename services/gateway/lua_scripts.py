@@ -98,8 +98,8 @@ class BudgetEnforcer:
 
     def __init__(self, redis_client: Any) -> None:
         self._redis = redis_client
-        self._reserve_script = None
-        self._reconcile_script = None
+        self._reserve_script: Any = None
+        self._reconcile_script: Any = None
 
     def _ensure_scripts(self) -> None:
         if self._reserve_script is None and self._redis is not None:

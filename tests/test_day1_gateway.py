@@ -1,10 +1,9 @@
 from __future__ import annotations
 
-import time
+import fakeredis.aioredis as fakeredis
 import httpx
 import orjson
 import pytest
-import fakeredis.aioredis as fakeredis
 from fastapi.testclient import TestClient
 
 from services.gateway.auth import hash_api_key
@@ -37,11 +36,11 @@ class MockUpstreamTransport(httpx.AsyncBaseTransport):
         if body.get("stream"):
             assert body.get("stream_options", {}).get("include_usage") is True
             sse_body = (
-                'data: {"id":"cmpl-1","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"content":"Hello "}}]}\n\n'
-                'data: {"id":"cmpl-1","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"content":"Tomato"}}]}\n\n'
-                'data: {"id":"cmpl-1","object":"chat.completion.chunk","choices":[],"usage":{"prompt_tokens":12,"completion_tokens":4,"total_tokens":16}}\n\n'
-                "data: [DONE]\n\n"
-            ).encode("utf-8")
+                b'data: {"id":"cmpl-1","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"content":"Hello "}}]}\n\n'
+                b'data: {"id":"cmpl-1","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"content":"Tomato"}}]}\n\n'
+                b'data: {"id":"cmpl-1","object":"chat.completion.chunk","choices":[],"usage":{"prompt_tokens":12,"completion_tokens":4,"total_tokens":16}}\n\n'
+                b"data: [DONE]\n\n"
+            )
             return httpx.Response(200, content=sse_body, headers={"content-type": "text/event-stream"})
 
         return httpx.Response(
@@ -159,7 +158,8 @@ def test_sse_streaming_and_usage_reconciliation():
         assert "Tomato" in text
 
 
-def test_atomic_rpm_and_budget_429_and_total_failure_refund():
+@pytest.mark.asyncio
+async def test_atomic_rpm_and_budget_429_and_total_failure_refund():
     # 1. RPM 429
     client, _ = _make_client()
     with client:
@@ -181,11 +181,11 @@ def test_atomic_rpm_and_budget_429_and_total_failure_refund():
 
     # 2. Budget 429 + Cold key hydration + Total failure refund
     t_fail = MockUpstreamTransport(fail_all=True)
-    client_f, fake_redis = _make_client(t_fail)
+    client_f, _fake_redis = _make_client(t_fail)
     with client_f:
         team = client_f.post("/api/eval/team", json={"rpm": 20, "budget_inr": 1.0}).json()
         # Simulate cold Redis key deletion -> must lazy-hydrate on next request
-        client_f.app.state.tomato.redis.delete(f"tomato:budget:{team['team_id']}")
+        await client_f.app.state.tomato.redis.delete(f"tomato:budget:{team['team_id']}")
         r = client_f.post(
             "/v1/chat/completions",
             headers={"Authorization": f"Bearer {team['api_key']}"},
@@ -193,8 +193,8 @@ def test_atomic_rpm_and_budget_429_and_total_failure_refund():
         )
         assert r.status_code == 502
         # Verify spent_micro_inr was refunded to 0
-        spent = client_f.app.state.tomato.redis.hget(f"tomato:budget:{team['team_id']}", "spent_micro_inr")
-        # In sync TestClient with fakeredis, hget returns awaitable or bytes; check via async or test budget=0.0
+        spent = await client_f.app.state.tomato.redis.hget(f"tomato:budget:{team['team_id']}", "spent_micro_inr")
+        assert int(spent) == 0
         team_zero = client_f.post("/api/eval/team", json={"rpm": 20, "budget_inr": 0.0}).json()
         r_quota = client_f.post(
             "/v1/chat/completions",

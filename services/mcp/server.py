@@ -3,14 +3,10 @@ from __future__ import annotations
 from collections import defaultdict
 from typing import Any
 
-try:
-    from mcp.server.mcpserver import MCPServer as FastMCP
-except ImportError:
-    from mcp.server.fastmcp import FastMCP
+from mcp.server.mcpserver import MCPServer
 
-mcp = FastMCP("Tomato AI Platform Intelligence")
+mcp = MCPServer("Tomato AI Platform Intelligence")
 
-# Shared runtime state hook (bound by gateway or standalone test harness)
 _STATE_PROVIDER: Any = None
 
 
@@ -25,12 +21,54 @@ def _get_traces() -> list[dict[str, Any]]:
     return list(_STATE_PROVIDER.telemetry.recent_traces)
 
 
+def _get_db_pool() -> Any:
+    if _STATE_PROVIDER is None:
+        return None
+    return getattr(_STATE_PROVIDER, "db_pool", None)
+
+
+async def _query_top_spending_pg(db_pool: Any, window: str) -> list[dict[str, Any]]:
+    interval = "24 hours" if window in ("24h", "yesterday", "1d") else "7 days"
+    rows = await db_pool.fetch(
+        """
+        SELECT t.team_id::text AS team_id,
+               COALESCE(tm.name, t.team_id::text) AS team_name,
+               SUM(t.cost_micro_inr)::bigint AS total_micro,
+               COUNT(*)::int AS requests
+        FROM traces t
+        LEFT JOIN teams tm ON tm.id = t.team_id
+        WHERE t.created_at >= NOW() - $1::interval
+          AND t.shadow = FALSE
+        GROUP BY t.team_id, tm.name
+        ORDER BY total_micro DESC
+        LIMIT 10
+        """,
+        interval,
+    )
+    return [
+        {
+            "team_id": r["team_id"],
+            "team_name": r["team_name"],
+            "window": window,
+            "spent_inr": round(int(r["total_micro"]) / 1_000_000, 6),
+            "requests": int(r["requests"]),
+        }
+        for r in rows
+    ]
+
+
 @mcp.tool()
-def top_spending_teams(window: str = "24h") -> list[dict[str, Any]]:
+async def top_spending_teams(window: str = "24h") -> list[dict[str, Any]]:
     """Return top spending teams ranked by total INR spend in the requested window."""
+    db_pool = _get_db_pool()
+    if db_pool is not None:
+        return await _query_top_spending_pg(db_pool, window)
+
     spend_by_team: dict[str, int] = defaultdict(int)
     reqs_by_team: dict[str, int] = defaultdict(int)
     for t in _get_traces():
+        if t.get("shadow"):
+            continue
         tid = str(t.get("team_id") or "unknown")
         spend_by_team[tid] += int(t.get("cost_micro_inr", 0))
         reqs_by_team[tid] += 1
@@ -62,16 +100,37 @@ def provider_health_summary() -> dict[str, Any]:
 
 
 @mcp.tool()
-def cache_savings_report() -> dict[str, Any]:
+async def cache_savings_report() -> dict[str, Any]:
     """Return semantic cache hit rate and total INR saved."""
+    db_pool = _get_db_pool()
+    if db_pool is not None:
+        row = await db_pool.fetchrow(
+            """
+            SELECT COUNT(*)::int AS total,
+                   COUNT(*) FILTER (WHERE cache_hit)::int AS hits,
+                   COALESCE(SUM(saved_micro_inr) FILTER (WHERE cache_hit), 0)::bigint AS saved_micro
+            FROM traces
+            WHERE shadow = FALSE
+            """
+        )
+        total = int(row["total"])
+        hits = int(row["hits"])
+        saved_micro = int(row["saved_micro"])
+        return {
+            "total_requests": total,
+            "cache_hits": hits,
+            "cache_hit_rate": round(hits / total, 4) if total else 0.0,
+            "total_saved_inr": round(saved_micro / 1_000_000, 6),
+        }
+
     traces = _get_traces()
     total = len(traces)
-    hits = [t for t in traces if t.get("cache_hit")]
-    saved_micro = sum(int(t.get("saved_micro_inr", 0)) for t in hits)
+    hit_traces = [t for t in traces if t.get("cache_hit")]
+    saved_micro = sum(int(t.get("saved_micro_inr", 0)) for t in hit_traces)
     return {
         "total_requests": total,
-        "cache_hits": len(hits),
-        "cache_hit_rate": round(len(hits) / total, 4) if total else 0.0,
+        "cache_hits": len(hit_traces),
+        "cache_hit_rate": round(len(hit_traces) / total, 4) if total else 0.0,
         "total_saved_inr": round(saved_micro / 1_000_000, 6),
     }
 
@@ -96,8 +155,22 @@ def compare_eval_runs(run_a: str, run_b: str) -> dict[str, Any]:
 
 
 @mcp.tool()
-def recent_guardrail_blocks(limit: int = 20) -> list[dict[str, Any]]:
+async def recent_guardrail_blocks(limit: int = 20) -> list[dict[str, Any]]:
     """Return recent guardrail-blocked or PII-redacted trace summaries (zero raw PII)."""
+    db_pool = _get_db_pool()
+    if db_pool is not None:
+        rows = await db_pool.fetch(
+            """
+            SELECT trace_id::text, team_id::text, pii_redacted_count, guardrail_blocked, error
+            FROM traces
+            WHERE guardrail_blocked = TRUE OR pii_redacted_count > 0
+            ORDER BY created_at DESC
+            LIMIT $1
+            """,
+            limit,
+        )
+        return [dict(r) for r in rows]
+
     blocked = [
         {
             "trace_id": t.get("trace_id"),
