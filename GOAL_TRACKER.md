@@ -15,9 +15,9 @@
 - [x] Day 1 `pytest` suite passing (`5 passed` in `tests/test_day1_gateway.py`) | [ ] live Groq/Gemini `include_usage` check (pending API keys in `.env`)
 
 ### Day 2 (23 Dec 2026) — M4 Semantic Cache, M5 + Bonus 3 Guardrails, M7 Observability
-- [ ] **M4 · Semantic Cache:** L1 Redis exact hash + L2 `pgvector` HNSW (`vector(384)` via `fastembed` `intfloat/multilingual-e5-small`), `hnsw.iterative_scan = 'relaxed_order'`, anti-poisoning bypasses, `model`/`max_tokens`/`response_format_hash` key scope, complete cache-hit trace emission
-- [ ] **M5 + Bonus 3 · Guardrails:** English + Hindi/Hinglish PII redaction (Devanagari digit normalization + Aadhaar `[2-9]` + Verhoeff checksum + PAN + phone + email + UPI), output PII scrubbing before trace persistence, blocked-topics policy check, 1-retry JSON-schema repair
-- [ ] **M7 · Observability:** Non-blocking Redis Streams `XADD` + bounded queue fallback, lifespan `XREADGROUP` worker + DLQ + batch Postgres `INSERT`
+- [x] **M4 · Semantic Cache:** L1 Redis exact hash + L2 `pgvector` HNSW (`vector(384)` via `fastembed` `intfloat/multilingual-e5-small`), `hnsw.iterative_scan = 'relaxed_order'`, anti-poisoning bypasses, `model`/`max_tokens`/`response_format_hash` key scope, complete cache-hit trace emission
+- [x] **M5 + Bonus 3 · Guardrails:** English + Hindi/Hinglish PII redaction (Devanagari digit normalization + Aadhaar `[2-9]` + Verhoeff checksum + PAN + phone + email + UPI), output PII scrubbing before trace persistence, blocked-topics policy check, 1-retry JSON-schema repair
+- [x] **M7 · Observability:** Non-blocking Redis Streams `XADD` + bounded queue fallback, lifespan `XREADGROUP` worker + DLQ + batch Postgres `INSERT` (`9 passed` in `pytest`)
 
 ### Day 3 (24 Dec 2026) — M6 Evals, M8 Refund Agent, G3 Shadow, Bonus 1 & 2
 - [ ] **M6 · Prompt Registry & Evals:** Versioned templates, zero-deploy promotion (Pub/Sub + 30s TTL fallback), eval runner v1 vs v2 (`refusal_count`, zero-div guard, cross-provider LLM-as-judge)

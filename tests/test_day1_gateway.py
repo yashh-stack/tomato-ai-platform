@@ -133,11 +133,11 @@ def test_circuit_breaker_trips_on_5xx_only_not_400():
     client500, _ = _make_client(t500)
     with client500:
         api_key = client500.post("/api/eval/team", json={"rpm": 20, "budget_inr": 50.0}).json()["api_key"]
-        for _ in range(3):
+        for i in range(3):
             r = client500.post(
                 "/v1/chat/completions",
-                headers={"Authorization": f"Bearer {api_key}"},
-                json={"model": "auto", "messages": [{"role": "user", "content": "hi"}]},
+                headers={"Authorization": f"Bearer {api_key}", "X-Tomato-No-Cache": "true"},
+                json={"model": "auto", "messages": [{"role": "user", "content": f"hi {i}"}]},
             )
             assert r.status_code == 200
             assert r.headers["X-Tomato-Provider"] == "gemini"

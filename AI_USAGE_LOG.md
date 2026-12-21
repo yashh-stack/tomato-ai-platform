@@ -5,3 +5,4 @@ Transparent log of AI-assisted engineering vs. human architecture, verification,
 | Date (IST) | Module / Milestone | AI-Assisted Execution | Human Architecture, Decisions & Verification |
 | :--- | :--- | :--- | :--- |
 | 2026-12-22 | Phase 0 & Day 1 Scaffold | Generated monorepo layout, `.gitignore`, `001_init.sql` DDL, and M1–M3 gateway boilerplate | Enforced 8 architectural overrides: local `fastembed` (`vector(384)`), integer `micro_inr` Lua billing, `hnsw.iterative_scan`, `3s/8s/12s` timeouts, CB trip filtering, lifespan worker + `/api/health?deep=true`, shadow isolation, and eval `refusal_count` guard. |
+| 2026-12-23 | Day 2: M4, M5+B3, M7 | Implemented `embeddings.py`, `cache.py`, `guardrails.py`, `telemetry.py`, `trace_worker.py` | Verified output-PII anti-poisoning guard (caught mock email in cache test), Verhoeff Aadhaar false-positive guard on order IDs, Devanagari digit normalization, and Redis Streams `XREADGROUP` worker. |
