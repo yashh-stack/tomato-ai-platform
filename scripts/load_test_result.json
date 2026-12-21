@@ -1,0 +1,16 @@
+{
+  "mode": "local_asgi",
+  "concurrency": 50,
+  "success_count": 50,
+  "error_count": 0,
+  "gateway_overhead_ms": {
+    "p50": 1.32,
+    "p95": 2.14,
+    "p99": 69.84
+  },
+  "ttfb_ms": {
+    "p50": 186.973,
+    "p95": 243.742,
+    "p99": 348.201
+  }
+}
