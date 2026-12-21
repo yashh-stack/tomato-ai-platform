@@ -20,11 +20,11 @@
 - [x] **M7 · Observability:** Non-blocking Redis Streams `XADD` + bounded queue fallback, lifespan `XREADGROUP` worker + DLQ + batch Postgres `INSERT` (`9 passed` in `pytest`)
 
 ### Day 3 (24 Dec 2026) — M6 Evals, M8 Refund Agent, G3 Shadow, Bonus 1 & 2
-- [ ] **M6 · Prompt Registry & Evals:** Versioned templates, zero-deploy promotion (Pub/Sub + 30s TTL fallback), eval runner v1 vs v2 (`refusal_count`, zero-div guard, cross-provider LLM-as-judge)
-- [ ] **M8 · Reference App:** Tomato Refund-Resolution Agent (calls ONLY `/v1/chat/completions`), Mock Orders DB + Hybrid RAG (`BM25` + `pgvector` + RRF + rerank + safety filter)
-- [ ] **G3 · Shadow Traffic:** Async post-response shadow mirror, isolated from Lua budget & cache writes
-- [ ] **Bonus 1 · MCP Server:** `services/mcp` (`FastMCP`) with 5 read-only analytics tools
-- [ ] **Bonus 2 · A/B Routing:** Weighted traffic split + sticky session hash + z-test/p-value comparison
+- [x] **M6 · Prompt Registry & Evals:** Versioned templates, zero-deploy promotion (Pub/Sub + 30s TTL fallback), eval runner v1 vs v2 (`refusal_count`, zero-div guard, cross-provider LLM-as-judge)
+- [x] **M8 · Reference App:** Tomato Refund-Resolution Agent (calls ONLY `/v1/chat/completions`), Mock Orders DB + Hybrid RAG (`BM25` + `pgvector` + RRF + rerank + safety filter)
+- [x] **G3 · Shadow Traffic:** Async post-response shadow mirror, isolated from Lua budget & cache writes
+- [x] **Bonus 1 · MCP Server:** `services/mcp` (`MCPServer`/`FastMCP`) with 5 read-only analytics tools
+- [x] **Bonus 2 · A/B Routing:** Weighted traffic split + sticky session hash + z-test/p-value comparison (`12 passed` in `pytest`)
 
 ### Day 4 (25 Dec 2026) — G1 Admin UI, G2 Load Test, Full Test & Security Audit
 - [ ] **G1 · Admin UI:** Next.js dark-mode control plane (Teams/Keys, Budgets, Routing/A/B, Prompts, Evals, Live Trace Inspector, Shadow Compare, Refund Agent Playground)

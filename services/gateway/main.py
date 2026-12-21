@@ -15,7 +15,13 @@ from fastapi import FastAPI, Header, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import ORJSONResponse, StreamingResponse
 
+from services.agent.refund_agent import RefundAgentService
+from services.evals.registry import PromptRegistry
+from services.evals.runner import EvalItem, EvalRunner
+from services.gateway.ab_router import compute_ab_z_test, select_ab_variant
 from services.gateway.auth import TeamStore, generate_api_key
+from services.gateway.shadow import ShadowRunner
+from services.mcp import server as mcp_server
 from services.gateway.cache import (
     SemanticCache,
     compute_response_format_hash,
@@ -80,6 +86,14 @@ class AppState:
         )
         self.telemetry = TelemetryEmitter(redis_client=redis_client)
         self.worker = TraceWorker(redis_client=redis_client, db_pool=db_pool)
+        self.prompt_registry = PromptRegistry(redis_client=redis_client, db_pool=db_pool, ttl_sec=30.0)
+        self.eval_runner = EvalRunner(registry=self.prompt_registry)
+        self.refund_agent = RefundAgentService(embedder=self.embedder)
+        self.shadow_runner = ShadowRunner(
+            provider_client=self.provider_client,
+            telemetry=self.telemetry,
+            daily_cap_inr=settings.shadow_daily_cap_inr,
+        )
         self.breakers: dict[str, ProviderCircuitBreaker] = {
             name: ProviderCircuitBreaker(
                 provider=name,
@@ -120,6 +134,7 @@ def create_app(
 
         st = AppState(cfg, transport=transport, redis_client=r_client, db_pool=d_pool)
         app.state.tomato = st
+        mcp_server.bind_state(st)
         st.telemetry.start()
         st.worker.start()
         try:
@@ -210,6 +225,125 @@ def create_app(
             "total_cost_inr": round(sum(int(t.get("cost_micro_inr", 0)) for t in traces) / 1_000_000, 6),
             "total_saved_inr": round(sum(int(t.get("saved_micro_inr", 0)) for t in traces) / 1_000_000, 6),
         }
+
+    @app.get("/api/teams")
+    async def list_teams(req: Request) -> dict[str, Any]:
+        st = _state(req)
+        teams = [
+            {
+                "id": t.id,
+                "name": t.name,
+                "key_prefix": t.key_prefix,
+                "rpm_limit": t.rpm_limit,
+                "budget_inr": round(t.budget_micro_inr / 1_000_000, 2),
+                "routing_policy": t.routing_policy,
+                "ab_config": t.ab_config,
+                "shadow_config": t.shadow_config,
+                "blocked_topics": t.blocked_topics,
+            }
+            for t in st.team_store._by_id.values()
+        ]
+        return {"teams": teams}
+
+    @app.patch("/api/teams/{team_id}")
+    async def update_team(req: Request, team_id: str, body: dict[str, Any]) -> dict[str, Any]:
+        st = _state(req)
+        team = st.team_store._by_id.get(team_id)
+        if team is None:
+            raise HTTPException(status_code=404, detail="Team not found")
+        if "routing_policy" in body:
+            team.routing_policy = body["routing_policy"]
+        if "rpm_limit" in body:
+            team.rpm_limit = int(body["rpm_limit"])
+        if "budget_inr" in body:
+            team.budget_micro_inr = int(float(body["budget_inr"]) * 1_000_000)
+        if "ab_config" in body:
+            team.ab_config = dict(body["ab_config"])
+        if "shadow_config" in body:
+            team.shadow_config = dict(body["shadow_config"])
+        if "blocked_topics" in body:
+            team.blocked_topics = list(body["blocked_topics"])
+        st.team_store.put_local(team)
+        if st.redis is not None:
+            await st.redis.hset(f"tomato:budget:{team.id}", "budget_micro_inr", team.budget_micro_inr)
+        return {"status": "updated", "team_id": team.id}
+
+    @app.get("/api/prompts")
+    async def list_prompts(req: Request) -> dict[str, Any]:
+        return {"prompts": [p.model_dump() for p in _state(req).prompt_registry.list_all()]}
+
+    @app.post("/api/prompts")
+    async def create_prompt(req: Request, body: dict[str, Any]) -> dict[str, Any]:
+        pt = await _state(req).prompt_registry.create_prompt(
+            name=str(body["name"]),
+            template=str(body["template"]),
+            status=str(body.get("status", "draft")),
+        )
+        return pt.model_dump()
+
+    @app.post("/api/prompts/{name}/{version}/promote")
+    async def promote_prompt(req: Request, name: str, version: int) -> dict[str, Any]:
+        pt = await _state(req).prompt_registry.promote(name, version)
+        if pt is None:
+            raise HTTPException(status_code=404, detail="Prompt version not found")
+        return pt.model_dump()
+
+    @app.get("/api/evals/runs")
+    async def list_eval_runs(req: Request) -> dict[str, Any]:
+        return {"runs": [r.model_dump() for r in _state(req).eval_runner.runs.values()]}
+
+    @app.post("/api/evals/run")
+    async def trigger_eval_run(req: Request, body: dict[str, Any]) -> dict[str, Any]:
+        st = _state(req)
+        items = [EvalItem(**it) for it in body["items"]]
+        cands = resolve_candidates(body.get("model", "auto"), "cheapest", st.provider_client)
+        cand = cands[0]
+
+        async def invoke_fn(rendered: str, model_id: str) -> tuple[str, float, int]:
+            t0 = time.perf_counter()
+            data, lat_ms = await st.provider_client.chat_completion(
+                cand.provider,
+                model_id or cand.model,
+                {"messages": [{"role": "user", "content": rendered}], "temperature": 0.0, "max_tokens": 256},
+            )
+            txt = str((data.get("choices") or [{}])[0].get("message", {}).get("content", ""))
+            u = data.get("usage") or {}
+            c_micro = compute_cost_micro_inr(model_id or cand.model, int(u.get("prompt_tokens") or 10), int(u.get("completion_tokens") or 10))
+            return txt, lat_ms or (time.perf_counter() - t0) * 1000.0, c_micro
+
+        summary = await st.eval_runner.run_eval(
+            name=str(body.get("name", "eval-run")),
+            prompt_name=str(body["prompt_name"]),
+            prompt_version=int(body["prompt_version"]),
+            model=str(body.get("model") or cand.model),
+            dataset=items,
+            invoke_fn=invoke_fn,
+        )
+        return summary.model_dump()
+
+    @app.post("/api/agent/refund")
+    async def run_refund_agent(req: Request, body: dict[str, Any], authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        st = _state(req)
+        await _authenticate(req, authorization)
+        raw_key = authorization[7:].strip() if authorization else ""
+        session_id = str(body.get("session_id") or f"sess-{uuid.uuid4().hex[:8]}")
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=req.app), base_url="http://tomato-gateway") as gw_client:
+            result = await st.refund_agent.run_turn(
+                gateway_client=gw_client,
+                api_key=raw_key,
+                user_message=str(body["message"]),
+                session_id=session_id,
+            )
+        return result
+
+    @app.get("/api/shadow/compare")
+    async def shadow_compare(req: Request) -> dict[str, Any]:
+        return {"comparisons": list(_state(req).shadow_runner.comparisons)}
+
+    @app.get("/api/ab/metrics")
+    async def ab_metrics(req: Request) -> dict[str, Any]:
+        traces = list(_state(req).telemetry.recent_traces)
+        return compute_ab_z_test(traces)
 
     @app.get("/api/eval/providers", response_model=ProvidersResponse)
     async def eval_providers(req: Request) -> ProvidersResponse:
@@ -338,6 +472,13 @@ def create_app(
         candidates = resolve_candidates(body.model, team.routing_policy, st.provider_client)
         if not candidates:
             raise HTTPException(status_code=503, detail="No configured LLM providers available")
+
+        ab_variant_name: str | None = None
+        ab_choice = select_ab_variant(team.ab_config, x_tomato_session_id)
+        if ab_choice is not None:
+            ab_variant_name = str(ab_choice.get("name", "A"))
+            if ab_choice.get("model"):
+                candidates = resolve_candidates(str(ab_choice["model"]), team.routing_policy, st.provider_client)
 
         effective_model = candidates[0].model
         rf_hash = compute_response_format_hash(body.response_format)
@@ -548,6 +689,8 @@ def create_app(
                     "policy": team.routing_policy,
                     "provider": used_provider,
                     "model": used_model,
+                    "ab_variant": ab_variant_name,
+                    "shadow": False,
                     "tokens_in": actual_in,
                     "tokens_out": actual_out,
                     "cost_micro_inr": actual_cost_micro,
@@ -567,6 +710,18 @@ def create_app(
                     "error": None,
                 }
             )
+            if team.shadow_config.get("enabled") and team.shadow_config.get("provider"):
+                st.shadow_runner.schedule(
+                    team_id=team.id,
+                    primary_provider=used_provider,
+                    primary_model=used_model,
+                    primary_content=msg_content,
+                    primary_latency_ms=upstream_ms,
+                    primary_cost_micro=actual_cost_micro,
+                    shadow_provider=str(team.shadow_config["provider"]),
+                    shadow_model=str(team.shadow_config.get("model") or used_model),
+                    payload=payload,
+                )
             resp_headers = {
                 "X-Tomato-Trace-Id": trace_id,
                 "X-Tomato-Cache-Hit": "false",
