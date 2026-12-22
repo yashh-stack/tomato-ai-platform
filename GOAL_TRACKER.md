@@ -17,7 +17,8 @@
 - [x] Public GitHub repo `yashh-stack/tomato-ai-platform` created & pushed + daily 09:00 AM IST scheduler active
 
 ### Day 2 (23 Dec 2026) — Deepen Pytest Suite (50+ Tests) & Fix Bugs
-- [ ] Expand `tests/` from 12 to **50+ tests** (SSE streamed `tool_calls`, `X-Tomato-Chaos`, CB `4xx` vs `5xx` + Redis mirror, Team A/B HNSW isolation, cache bypasses, Verhoeff + Devanagari PII, output PII scrubbing, 1-retry `json_schema` repair, all-refusal eval `refusal_count`, Hybrid BM25+pgvector+RRF safety filter, shadow cap isolation, MCP Postgres query)
+- [x] Expand `tests/` from 12 to **50 tests** (SSE streamed `tool_calls`, `X-Tomato-Chaos`, CB `4xx` vs `5xx` + Redis mirror, Team A/B HNSW isolation, cache bypasses, Verhoeff + Devanagari PII, output PII scrubbing, 1-retry `json_schema` repair, all-refusal eval `refusal_count`, Hybrid BM25+pgvector+RRF safety filter, shadow cap isolation, MCP Postgres query)
+- [x] Red-team fixes: `@lru_cache` ONNX singleton (eliminated per-app reload), `asyncpg` `jsonb` string serialization in `TeamStore.create_team`, Postgres persistence in `PATCH /api/teams/{team_id}`, `ab_variant` in SSE telemetry
 
 ### Day 3 (24 Dec 2026) — Full Next.js Control Plane + Playwright E2E
 - [ ] Rebuild `apps/web/` with `tsconfig.json`, Tailwind, modular components (Teams/Keys, Budgets/RPM, Routing + A/B, Prompts + Promote, Eval Matrix, Trace Inspector, Shadow Diff, Refund Agent Playground)

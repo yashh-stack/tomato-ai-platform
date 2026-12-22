@@ -266,6 +266,22 @@ def create_app(
         st.team_store.put_local(team)
         if st.redis is not None:
             await st.redis.hset(f"tomato:budget:{team.id}", "budget_micro_inr", team.budget_micro_inr)
+        if st.db_pool is not None:
+            await st.db_pool.execute(
+                """
+                UPDATE teams
+                SET routing_policy = $2, rpm_limit = $3, budget_micro_inr = $4,
+                    ab_config = $5::jsonb, shadow_config = $6::jsonb, blocked_topics = $7
+                WHERE id = $1::uuid
+                """,
+                team.id,
+                team.routing_policy,
+                team.rpm_limit,
+                team.budget_micro_inr,
+                orjson.dumps(team.ab_config).decode("utf-8"),
+                orjson.dumps(team.shadow_config).decode("utf-8"),
+                team.blocked_topics,
+            )
         return {"status": "updated", "team_id": team.id}
 
     @app.get("/api/prompts")
@@ -814,6 +830,8 @@ def create_app(
                     "policy": team.routing_policy,
                     "provider": used_provider,
                     "model": used_model,
+                    "ab_variant": ab_variant_name,
+                    "shadow": False,
                     "tokens_in": usage_in,
                     "tokens_out": usage_out,
                     "cost_micro_inr": actual_cost,

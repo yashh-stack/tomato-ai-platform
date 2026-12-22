@@ -5,6 +5,8 @@ import secrets
 import time
 from typing import Any
 
+import orjson
+
 from services.gateway.schemas import TeamRecord
 
 
@@ -96,8 +98,8 @@ class TeamStore:
                 team.budget_micro_inr,
                 team.spent_micro_inr,
                 team.routing_policy,
-                team.ab_config,
-                team.shadow_config,
+                orjson.dumps(team.ab_config).decode("utf-8"),
+                orjson.dumps(team.shadow_config).decode("utf-8"),
                 team.blocked_topics,
                 team.is_eval_team,
             )

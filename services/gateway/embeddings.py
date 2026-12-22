@@ -3,9 +3,17 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import math
+from functools import lru_cache
 from typing import Any
 
 import numpy as np
+
+
+@lru_cache(maxsize=2)
+def _load_onnx_model(model_name: str) -> Any:
+    from fastembed import TextEmbedding
+
+    return TextEmbedding(model_name=model_name)
 
 
 class LocalEmbedder:
@@ -26,9 +34,7 @@ class LocalEmbedder:
             return
         self._init_attempted = True
         try:
-            from fastembed import TextEmbedding
-
-            self._model = TextEmbedding(model_name=self.model_name)
+            self._model = _load_onnx_model(self.model_name)
         except Exception:
             if self.strict:
                 raise
