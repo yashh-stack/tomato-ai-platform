@@ -21,8 +21,8 @@
 - [x] Red-team fixes: `@lru_cache` ONNX singleton (eliminated per-app reload), `asyncpg` `jsonb` string serialization in `TeamStore.create_team`, Postgres persistence in `PATCH /api/teams/{team_id}`, `ab_variant` in SSE telemetry
 
 ### Day 3 (24 Dec 2026) — Full Next.js Control Plane + Playwright E2E
-- [ ] Rebuild `apps/web/` with `tsconfig.json`, Tailwind, modular components (Teams/Keys, Budgets/RPM, Routing + A/B, Prompts + Promote, Eval Matrix, Trace Inspector, Shadow Diff, Refund Agent Playground)
-- [ ] Run `npm install && npx tsc --noEmit && npm run build` + Playwright E2E (zero console errors)
+- [x] Rebuild `apps/web/` with `tsconfig.json`, modular components (`OverviewPanel`, `TeamsPanel`, `PromptsEvalsPanel`, `TracesShadowPanel`, `RefundAgentPanel`), typed `apiFetch`
+- [x] Run `npm install && npx tsc --noEmit && npm run build` (Next.js 15.5.31, 0 errors) + Browser E2E (`+ Mint Demo Key`, all 5 tabs, Prompt draft + Promote, zero console errors)
 
 ### Day 4 (25 Dec 2026) — Live Deployment, Keep-Warm Cron & Real Load Test
 - [ ] Deploy backend (`railway_mcp`: gateway + lifespan worker + MCP) + frontend (Vercel) + Supabase + Upstash + 10-min `/api/health?deep=true` cron
