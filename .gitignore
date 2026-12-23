@@ -29,5 +29,7 @@ apps/web/out/
 *.db
 *.sqlite
 *.log
+*.tsbuildinfo
+DAILY_LOG.md
 .DS_Store
 Thumbs.db

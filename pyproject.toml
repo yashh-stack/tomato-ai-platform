@@ -28,6 +28,9 @@ dev = [
     "mypy>=1.13.0",
 ]
 
+[tool.setuptools.packages.find]
+include = ["services*"]
+
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 testpaths = ["tests"]

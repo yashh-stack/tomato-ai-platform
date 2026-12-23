@@ -1,6 +1,6 @@
 ﻿# Daily Autonomous Build Check & Log (09:00 AM IST, 22-26 Dec 2026)
 $ErrorActionPreference = "Stop"
-$RepoDir = "C:\Users\yashs\.gemini\antigravity\scratch\tomato-ai-platform"
+$RepoDir = Split-Path -Parent $PSScriptRoot
 Set-Location $RepoDir
 
 $Timestamp = Get-Date -Format "yyyy-MM-dd HH:mm:ss zzz"
