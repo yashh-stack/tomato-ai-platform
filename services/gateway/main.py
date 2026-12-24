@@ -204,11 +204,51 @@ def create_app(
     @app.get("/api/traces")
     async def list_traces(req: Request, limit: int = Query(default=50, ge=1, le=200)) -> dict[str, Any]:
         st = _state(req)
+        if st.db_pool is not None:
+            rows = await st.db_pool.fetch(
+                """
+                SELECT trace_id::text, session_id, team_id::text, route, policy, provider, model,
+                       ab_variant, shadow, tokens_in, tokens_out, cost_micro_inr, saved_micro_inr,
+                       latency_ms, gateway_overhead_ms, cache_hit, fallback_used,
+                       pii_redacted_count, schema_repaired, guardrail_blocked, status, error
+                FROM traces
+                ORDER BY created_at DESC
+                LIMIT $1
+                """,
+                limit,
+            )
+            if rows:
+                return {"traces": [dict(r) for r in rows]}
         return {"traces": list(st.telemetry.recent_traces)[:limit]}
 
     @app.get("/api/metrics")
     async def get_metrics(req: Request) -> dict[str, Any]:
         st = _state(req)
+        if st.db_pool is not None:
+            row = await st.db_pool.fetchrow(
+                """
+                SELECT COUNT(*)::int AS total,
+                       COUNT(*) FILTER (WHERE cache_hit)::int AS hits,
+                       COUNT(*) FILTER (WHERE status >= 400)::int AS errors,
+                       COALESCE(PERCENTILE_CONT(0.50) WITHIN GROUP (ORDER BY latency_ms), 0)::float AS p50,
+                       COALESCE(PERCENTILE_CONT(0.95) WITHIN GROUP (ORDER BY latency_ms), 0)::float AS p95,
+                       COALESCE(SUM(cost_micro_inr), 0)::bigint AS cost_micro,
+                       COALESCE(SUM(saved_micro_inr), 0)::bigint AS saved_micro
+                FROM traces
+                WHERE shadow = FALSE
+                """
+            )
+            if row and int(row["total"]) > 0:
+                total = int(row["total"])
+                return {
+                    "total_requests": total,
+                    "cache_hit_rate": int(row["hits"]) / total,
+                    "error_rate": int(row["errors"]) / total,
+                    "p50_ms": round(float(row["p50"]), 2),
+                    "p95_ms": round(float(row["p95"]), 2),
+                    "total_cost_inr": round(int(row["cost_micro"]) / 1_000_000, 6),
+                    "total_saved_inr": round(int(row["saved_micro"]) / 1_000_000, 6),
+                }
         traces = list(st.telemetry.recent_traces)
         total = len(traces)
         hits = sum(1 for t in traces if t.get("cache_hit"))
@@ -229,6 +269,7 @@ def create_app(
     @app.get("/api/teams")
     async def list_teams(req: Request) -> dict[str, Any]:
         st = _state(req)
+        records = await st.team_store.list_teams()
         teams = [
             {
                 "id": t.id,
@@ -241,7 +282,7 @@ def create_app(
                 "shadow_config": t.shadow_config,
                 "blocked_topics": t.blocked_topics,
             }
-            for t in st.team_store._by_id.values()
+            for t in records
         ]
         return {"teams": teams}
 

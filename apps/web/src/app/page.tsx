@@ -35,7 +35,7 @@ export default function ControlPlanePage() {
   const refreshAll = useCallback(async () => {
     try {
       const [h, m, t, p, er, tr, sh, ab] = await Promise.all([
-        apiFetch<HealthResponse>("/api/health"),
+        apiFetch<HealthResponse>("/api/health?deep=true"),
         apiFetch<MetricsResponse>("/api/metrics"),
         apiFetch<{ teams: TeamItem[] }>("/api/teams"),
         apiFetch<{ prompts: PromptItem[] }>("/api/prompts"),

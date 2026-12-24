@@ -104,3 +104,37 @@ class TeamStore:
                 team.is_eval_team,
             )
         return team
+
+    async def list_teams(self) -> list[TeamRecord]:
+        if self._db_pool is None:
+            return list(self._by_id.values())
+        rows = await self._db_pool.fetch(
+            """
+            SELECT id::text, name, api_key_hash, key_prefix, rpm_limit, token_budget,
+                   budget_micro_inr, spent_micro_inr, routing_policy,
+                   ab_config, shadow_config, blocked_topics, is_eval_team
+            FROM teams
+            ORDER BY created_at DESC
+            LIMIT 100
+            """
+        )
+        out: list[TeamRecord] = []
+        for row in rows:
+            t = TeamRecord(
+                id=row["id"],
+                name=row["name"],
+                api_key_hash=row["api_key_hash"],
+                key_prefix=row["key_prefix"],
+                rpm_limit=row["rpm_limit"],
+                token_budget=row["token_budget"],
+                budget_micro_inr=row["budget_micro_inr"],
+                spent_micro_inr=row["spent_micro_inr"],
+                routing_policy=row["routing_policy"],
+                ab_config=dict(row["ab_config"] or {}),
+                shadow_config=dict(row["shadow_config"] or {}),
+                blocked_topics=list(row["blocked_topics"] or []),
+                is_eval_team=bool(row["is_eval_team"]),
+            )
+            self.put_local(t)
+            out.append(t)
+        return out

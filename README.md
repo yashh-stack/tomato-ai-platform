@@ -4,6 +4,18 @@
 
 > *"LLMs advise; the deterministic state machine decides."*
 
+[![CI](https://github.com/yashh-stack/tomato-ai-platform/actions/workflows/ci.yml/badge.svg)](https://github.com/yashh-stack/tomato-ai-platform/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](./LICENSE)
+[![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-blue.svg)](https://www.python.org/downloads/)
+[![Next.js 15](https://img.shields.io/badge/Next.js-15-black.svg)](https://nextjs.org/)
+
+---
+
+## CPU-First Hot-Path & Indian Compliance Architecture
+
+- **Zero-GPU Hot Path (`fastembed` ONNX + Redis Lua):** Local 384-dim `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2` (`14.76 ms` warm on Hindi query) + atomic integer `micro_inr` Lua billing (`1 INR = 1,000,000 micro_inr`) avoids external embedding RTT/429s and GPU SLM overhead.
+- **DPDP Act 2023 & UIDAI PII Minimization:** Pre-provider & pre-log redaction normalizes Devanagari digits (`०-९` → `0-9`), validates Aadhaar `[2-9]` + Verhoeff checksum (zero false positives on order IDs), masks PAN / `+91` phones / UPI handles / emails, and scrubs LLM outputs before trace/cache persistence.
+
 ---
 
 ## Feature Status Matrix

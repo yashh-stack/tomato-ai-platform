@@ -48,4 +48,9 @@ stateDiagram-v2
 2. **Redis Pool / Lua Contention:** Mitigated by single `redis.asyncio` pool (`max_connections=100`) and O(1) integer `micro_inr` Lua scripts (`reserve_budget.lua` / `reconcile_budget.lua`).
 3. **Embedding CPU Contention:** Mitigated by L1 Redis exact hash short-circuit + executor offload for `fastembed`.
 4. **SSE Fan-Out Memory:** Mitigated by zero-copy `orjson` chunk streaming and bounded `10k` telemetry queue.
-5. **Postgres Trace Flush Lag:** Mitigated by decoupled `XREADGROUP` batch `INSERT` worker + DLQ.
+## 5. CPU-First Economics & DPDP Act 2023 Compliance
+- **CPU-First Hot Path:** By running `paraphrase-multilingual-MiniLM-L12-v2` (quantized ONNX, `384-dim`, `14.76 ms` warm) in-process alongside O(1) Redis Lua scripts, the gateway eliminates external embedding API round-trips and GPU inference costs on the hot path.
+- **DPDP Act 2023 & UIDAI PII Minimization:**
+  - Every prompt and LLM output is scrubbed deterministically before hitting `tomato:traces` or `semantic_cache`.
+  - Aadhaar detection enforces `[2-9]` leading digit + Devanagari normalization (`०-९` → `0-9`) + Verhoeff checksum so mock order IDs are never corrupted.
+  - Append-only `traces` store zero raw PII (`pii_redacted_count` only).

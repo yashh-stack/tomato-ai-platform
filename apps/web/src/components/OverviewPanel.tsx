@@ -35,7 +35,19 @@ export function OverviewPanel({ health, metrics }: Props) {
       </div>
 
       <div className="card" style={{ gridColumn: "1 / -1" }}>
-        <h3 style={{ marginTop: 0, marginBottom: 12 }}>Provider Circuit Breakers</h3>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8, marginBottom: 12 }}>
+          <h3 style={{ margin: 0 }}>Provider Circuit Breakers & Infra Health</h3>
+          {health?.deep && (
+            <div style={{ display: "flex", gap: 8, fontSize: 12 }}>
+              <span style={{ color: health.deep.postgres ? "#4ade80" : "#f87171" }}>
+                Postgres: {health.deep.postgres ? "CONNECTED" : "OFFLINE"}
+              </span>
+              <span style={{ color: health.deep.redis ? "#4ade80" : "#f87171" }}>
+                Redis: {health.deep.redis ? "CONNECTED" : "OFFLINE"}
+              </span>
+            </div>
+          )}
+        </div>
         <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
           {health?.providers && Object.keys(health.providers).length > 0 ? (
             Object.values(health.providers).map((cb) => (
