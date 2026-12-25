@@ -238,7 +238,7 @@ class SemanticCache:
                     response_json, embedding, ttl_seconds, expires_at
                 ) VALUES (
                     $1::uuid, $2, $3, $4, $5, $6, $7, $8, $9::jsonb,
-                    $10::vector, $11, NOW() + ($11 || ' seconds')::interval
+                    $10::vector, $11::int, NOW() + ($11::int * INTERVAL '1 second')
                 )
                 """,
                 team_id,

@@ -723,17 +723,20 @@ def create_app(
             await st.budget.reconcile(team.id, est_cost_micro, est_tokens, actual_cost_micro, actual_in + actual_out)
 
             if cache_eligible and valid_schema and out_redaction.count == 0:
-                await st.cache.store(
-                    team_id=team.id,
-                    model_policy=team.routing_policy,
-                    effective_model=effective_model,
-                    prompt_version=x_tomato_prompt_version,
-                    max_tokens=max_tok,
-                    response_format_hash=rf_hash,
-                    messages=cleaned_messages,
-                    response_json=data,
-                    embedding=cached_embedding,
-                )
+                try:
+                    await st.cache.store(
+                        team_id=team.id,
+                        model_policy=team.routing_policy,
+                        effective_model=effective_model,
+                        prompt_version=x_tomato_prompt_version,
+                        max_tokens=max_tok,
+                        response_format_hash=rf_hash,
+                        messages=cleaned_messages,
+                        response_json=data,
+                        embedding=cached_embedding,
+                    )
+                except Exception:
+                    pass
 
             total_ms = (time.perf_counter() - t_start) * 1000.0
             gw_ms = max(0.01, total_ms - upstream_ms - embed_ms)
