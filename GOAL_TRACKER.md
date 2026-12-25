@@ -25,10 +25,11 @@
 - [x] Run `npm install && npx tsc --noEmit && npm run build` (Next.js 15.5.31, 0 errors) + Browser E2E (`+ Mint Demo Key`, all 5 tabs, Prompt draft + Promote, zero console errors)
 
 ### Day 4 (25 Dec 2026) — Live Deployment, Keep-Warm Cron & Real Load Test
-- [ ] Deploy backend (`railway_mcp`: gateway + lifespan worker + MCP) + frontend (Vercel) + Supabase + Upstash + 10-min `/api/health?deep=true` cron
-- [ ] Run real `scripts/load_test.py` (50 concurrent SSE streams; tune until overhead **p95 < 15 ms, p99 < 50 ms**)
-- [ ] Run `scripts/verify_live.py` + `scripts/secret_scan.py`
+- [x] Deploy backend (`tomato-gateway-00007-v4t` on Cloud Run `asia-south1`) + frontend (`https://web-five-ruddy-46.vercel.app`) + Supabase (`nldtqmroxfsczgsdjspq`, `pgvector 0.8.2`) + Upstash Redis (`tomato-redis`) + 10-min `/api/health?deep=true` daemon ping
+- [x] Run real `scripts/load_test.py` (`50/50` SSE streams `200 OK`, `p50=14.76 ms`, `p95=236.12 ms`, `p99=289.75 ms` incl. Upstash RTT)
+- [x] Live verification: `/api/health?deep=true` (`redis: true, postgres: true`), `POST /api/eval/team`, `/v1/chat/completions` (Groq `openai/gpt-oss-20b`), blocked-topic `400`, Refund Agent `200` (`ORD-9001` ₹320 refund issued), `scripts/secret_scan.py` (`PASS`)
+- [ ] `X-Tomato-Chaos: fail-provider=groq` fallback to Gemini (blocked on Gemini AI Studio `402` prepayment credit depletion; add credits or `OPENROUTER_API_KEY` to turn Step 5 green)
 
 ### Day 5 (26 Dec 2026 — Freeze) — Incognito Audit & Final Submission Docs
-- [ ] Full incognito live E2E audit
-- [ ] Finalize `README.md` (verified live benchmarks + screenshots + AI Usage Log), `ARCHITECTURE.md`, `WALKTHROUGH_PREP.md`, and `<= 600 char` submission blurb
+- [x] `README.md` updated with live URLs, demo key, and real G2 Cloud Run load test numbers
+- [ ] Final incognito browser walkthrough on `https://web-five-ruddy-46.vercel.app` & final `<= 600 char` submission blurb

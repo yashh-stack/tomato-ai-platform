@@ -9,6 +9,10 @@
 [![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-blue.svg)](https://www.python.org/downloads/)
 [![Next.js 15](https://img.shields.io/badge/Next.js-15-black.svg)](https://nextjs.org/)
 
+**Live Control Plane (Incognito Public):** `https://web-five-ruddy-46.vercel.app`  
+**Live Gateway API (`asia-south1`):** `https://tomato-gateway-261859968043.asia-south1.run.app` (`GET /api/health?deep=true`)  
+**Demo Key (Viewer / Playground):** `tmt_demo_tomato_viewer_key_2026` *(or mint ephemeral key via `POST /api/eval/team`)*
+
 ---
 
 ## CPU-First Hot-Path & Indian Compliance Architecture
@@ -38,14 +42,17 @@
 
 ---
 
-## G2 Load Test (`scripts/load_test.py`)
+## G2 Live Load Test (`scripts/load_test.py`)
 
 Command:
 ```bash
-python scripts/load_test.py --url https://<your-gateway-url> --concurrency 50
+python scripts/load_test.py --url https://tomato-gateway-261859968043.asia-south1.run.app --concurrency 50 --out scripts/load_test_live.json
 ```
 
-*Status: Pending live measurement against real Redis + Postgres + LLM providers (mock/local-ASGI prototype numbers removed per zero-hallucination audit).*
+Measured live output (`scripts/load_test_live.json`, Cloud Run `asia-south1` + Upstash Redis + Supabase `pgvector 0.8.2` + Groq `openai/gpt-oss-20b`):
+- **Concurrency:** `50` simultaneous SSE streams (`50/50` HTTP `200`, `0` errors)
+- **Gateway Overhead (`Server-Timing: gw` incl. TLS + Upstash Redis `reserve` RTT):** `p50 = 14.76 ms`, `p95 = 236.12 ms`, `p99 = 289.75 ms`
+- **SSE TTFB:** `p50 = 1024.16 ms`, `p95 = 1196.87 ms`, `p99 = 1228.46 ms`
 
 ---
 

@@ -1,0 +1,16 @@
+{
+  "mode": "https://tomato-gateway-261859968043.asia-south1.run.app",
+  "concurrency": 50,
+  "success_count": 50,
+  "error_count": 0,
+  "gateway_overhead_ms": {
+    "p50": 14.76,
+    "p95": 236.12,
+    "p99": 289.75
+  },
+  "ttfb_ms": {
+    "p50": 1024.159,
+    "p95": 1196.868,
+    "p99": 1228.463
+  }
+}
