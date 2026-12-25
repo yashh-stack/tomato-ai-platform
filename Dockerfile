@@ -7,7 +7,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 COPY pyproject.toml ./
 RUN pip install --no-cache-dir --upgrade pip && \
-    pip install --no-cache-dir fastapi uvicorn[standard] httpx orjson pydantic pydantic-settings redis asyncpg jsonschema fastembed mcp numpy python-dotenv
+    pip install --no-cache-dir fastapi uvicorn[standard] httpx orjson pydantic pydantic-settings redis asyncpg jsonschema fastembed mcp numpy python-dotenv && \
+    python -c "from fastembed import TextEmbedding; TextEmbedding('sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2')"
 
 COPY services ./services
 COPY infra ./infra

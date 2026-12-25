@@ -118,7 +118,7 @@ class Day3MockTransport(httpx.AsyncBaseTransport):
 
 
 def _make_client():
-    settings = Settings(groq_api_key="gsk_test", gemini_api_key="gem_test")
+    settings = Settings(_env_file=None, groq_api_key="gsk_test", gemini_api_key="gem_test", database_url="", redis_url="")
     fake_redis = fakeredis.FakeRedis(decode_responses=False)
     app = create_app(settings, transport=Day3MockTransport(), redis_client=fake_redis)
     return TestClient(app)

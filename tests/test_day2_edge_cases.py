@@ -85,7 +85,7 @@ class EdgeMockTransport(httpx.AsyncBaseTransport):
 
 
 def _client(mode: str = "ok", **settings_kw: Any):
-    cfg = Settings(groq_api_key="gsk_t", gemini_api_key="gem_t", cb_failure_threshold=2, cb_cooldown_sec=0.1, **settings_kw)
+    cfg = Settings(_env_file=None, groq_api_key="gsk_t", gemini_api_key="gem_t", database_url="", redis_url="", cb_failure_threshold=2, cb_cooldown_sec=0.1, **settings_kw)
     r = fakeredis.FakeRedis(decode_responses=False)
     t = EdgeMockTransport(mode=mode)
     return TestClient(create_app(cfg, transport=t, redis_client=r)), t, r

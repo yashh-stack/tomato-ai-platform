@@ -63,8 +63,11 @@ class MockUpstreamTransport(httpx.AsyncBaseTransport):
 
 def _make_client(transport: MockUpstreamTransport | None = None):
     settings = Settings(
+        _env_file=None,
         groq_api_key="gsk_test",
         gemini_api_key="gem_test",
+        database_url="",
+        redis_url="",
         cb_failure_threshold=3,
         cb_cooldown_sec=0.2,
     )
