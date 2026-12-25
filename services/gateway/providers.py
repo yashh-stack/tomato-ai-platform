@@ -74,8 +74,8 @@ class ProviderClient:
                 base_url=settings.groq_base_url.rstrip("/"),
                 api_key=settings.groq_api_key or "test-groq-key",
                 models={
-                    "fast": "llama-3.1-8b-instant",
-                    "best": "llama-3.3-70b-versatile",
+                    "fast": "openai/gpt-oss-20b",
+                    "best": "openai/gpt-oss-120b",
                 },
             )
         if settings.gemini_api_key or transport is not None:
