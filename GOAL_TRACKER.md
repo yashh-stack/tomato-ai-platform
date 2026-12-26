@@ -32,4 +32,4 @@
 
 ### Day 5 (26 Dec 2026 — Freeze) — Incognito Audit & Final Submission Docs
 - [x] `README.md` updated with live URLs, demo key, and real G2 Cloud Run load test numbers
-- [ ] Final incognito browser walkthrough on `https://web-five-ruddy-46.vercel.app` & final `<= 600 char` submission blurb
+- [x] Final incognito browser walkthrough on `https://web-five-ruddy-46.vercel.app` (`0` console/network errors, `Postgres: CONNECTED`, `Redis: CONNECTED`, `ORD-9001` Refund Agent + 33 live traces) & final `<= 600 char` submission blurb
