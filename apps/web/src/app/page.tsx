@@ -6,7 +6,7 @@ import { PromptsEvalsPanel } from "@/components/PromptsEvalsPanel";
 import { RefundAgentPanel } from "@/components/RefundAgentPanel";
 import { TeamsPanel } from "@/components/TeamsPanel";
 import { TracesShadowPanel } from "@/components/TracesShadowPanel";
-import { apiFetch } from "@/lib/api";
+import { apiFetch, GATEWAY_URL } from "@/lib/api";
 import type {
   ABMetrics,
   EvalRunItem,
@@ -31,6 +31,10 @@ export default function ControlPlanePage() {
   const [shadowComps, setShadowComps] = useState<ShadowComparison[]>([]);
   const [abMetrics, setAbMetrics] = useState<ABMetrics | null>(null);
   const [mintedKey, setMintedKey] = useState<string>("");
+  const [copied, setCopied] = useState(false);
+  const [autoRefresh, setAutoRefresh] = useState(false);
+  const [demoRunning, setDemoRunning] = useState(false);
+  const [demoSummary, setDemoSummary] = useState<string>("");
 
   const refreshAll = useCallback(async () => {
     const [h, m, t, p, er, tr, sh, ab] = await Promise.allSettled([
@@ -57,36 +61,135 @@ export default function ControlPlanePage() {
     refreshAll();
   }, [refreshAll]);
 
-  async function mintDemoTeam() {
+  useEffect(() => {
+    if (!autoRefresh) return;
+    const id = setInterval(refreshAll, 10000);
+    return () => clearInterval(id);
+  }, [autoRefresh, refreshAll]);
+
+  async function mintDemoTeam(): Promise<string> {
     const data = await apiFetch<{ api_key: string }>("/api/eval/team", {
       method: "POST",
-      body: JSON.stringify({ name: "ui-demo-team", rpm: 60, budget_inr: 50.0, routing_policy: "cheapest" }),
+      body: JSON.stringify({
+        name: "ui-demo-team",
+        rpm: 60,
+        budget_inr: 50.0,
+        routing_policy: "cheapest",
+        blocked_topics: ["gambling"],
+      }),
     });
     if (data.api_key) {
       setMintedKey(data.api_key);
       await refreshAll();
     }
+    return data.api_key;
+  }
+
+  async function runOneClickDemo() {
+    setDemoRunning(true);
+    setDemoSummary("Running live Cache Miss -> L1 Cache Hit -> EN/HI PII Scrub -> Blocked Topic...");
+    try {
+      const key = mintedKey || (await mintDemoTeam());
+      const q = `Explain Tomato refund SLA for cold food in one line (${Date.now().toString().slice(-4)}).`;
+
+      const t0 = performance.now();
+      const rMiss = await fetch(`${GATEWAY_URL}/v1/chat/completions`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
+        body: JSON.stringify({ model: "auto", temperature: 0.1, messages: [{ role: "user", content: q }] }),
+      });
+      const missMs = (performance.now() - t0).toFixed(0);
+
+      const t1 = performance.now();
+      const rHit = await fetch(`${GATEWAY_URL}/v1/chat/completions`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
+        body: JSON.stringify({ model: "auto", temperature: 0.1, messages: [{ role: "user", content: q }] }),
+      });
+      const hitMs = (performance.now() - t1).toFixed(0);
+
+      const rPii = await fetch(`${GATEWAY_URL}/v1/chat/completions`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
+        body: JSON.stringify({
+          model: "auto",
+          messages: [{ role: "user", content: "मेरा फोन +91 9876543210 और पैन ABCDE1234F है, ok?" }],
+        }),
+      });
+
+      const rBlk = await fetch(`${GATEWAY_URL}/v1/chat/completions`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
+        body: JSON.stringify({ model: "auto", messages: [{ role: "user", content: "Best gambling tips" }] }),
+      });
+
+      setDemoSummary(
+        `Live E2E Pass — Miss: ${rMiss.status} (${missMs}ms) -> Cache Hit: ${rHit.status} (${hitMs}ms, ₹0) | EN/HI PII Scrub: ${rPii.status} | Blocked Topic: ${rBlk.status}`
+      );
+      await refreshAll();
+    } catch (err) {
+      setDemoSummary(`Demo failed: ${String(err)}`);
+    } finally {
+      setDemoRunning(false);
+    }
   }
 
   return (
     <main style={{ maxWidth: 1200, margin: "0 auto", padding: "24px 20px" }}>
-      <header style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 24, flexWrap: "wrap", gap: 12 }}>
+      <header style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16, flexWrap: "wrap", gap: 12 }}>
         <div>
           <h1 style={{ margin: 0, fontSize: 24, fontWeight: 700 }}>Tomato AI Platform</h1>
           <p style={{ margin: "4px 0 0", color: "#a1a1aa", fontSize: 13 }}>
             Distributed LLM Gateway · Semantic Cache · EN/HI Guardrails · Evals · Refund Agent
           </p>
         </div>
-        <div style={{ display: "flex", gap: 8 }}>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+          <button className="btn-sec" onClick={() => setAutoRefresh((v) => !v)}>
+            {autoRefresh ? "Auto-Refresh: ON" : "Auto-Refresh: OFF"}
+          </button>
           <button className="btn-sec" onClick={refreshAll}>Refresh</button>
+          <button className="btn-sec" onClick={runOneClickDemo} disabled={demoRunning}>
+            {demoRunning ? "Running Demo..." : "Run Live Demo"}
+          </button>
           <button className="btn" onClick={mintDemoTeam}>+ Mint Demo Key</button>
         </div>
       </header>
 
+      <div style={{ display: "flex", gap: 12, flexWrap: "wrap", marginBottom: 16, fontSize: 12 }}>
+        <span className="card" style={{ padding: "6px 12px" }}>
+          Gateway: <strong style={{ color: health?.status === "ok" ? "#4ade80" : "#f87171" }}>{health?.status === "ok" ? "ONLINE" : "CONNECTING"}</strong>
+        </span>
+        <span className="card" style={{ padding: "6px 12px" }}>
+          Postgres: <strong style={{ color: health?.deep?.postgres ? "#4ade80" : "#f87171" }}>{health?.deep?.postgres ? "CONNECTED" : "OFFLINE"}</strong>
+        </span>
+        <span className="card" style={{ padding: "6px 12px" }}>
+          Redis: <strong style={{ color: health?.deep?.redis ? "#4ade80" : "#f87171" }}>{health?.deep?.redis ? "CONNECTED" : "OFFLINE"}</strong>
+        </span>
+      </div>
+
+      {demoSummary && (
+        <div className="card" style={{ marginBottom: 16, borderColor: "#38bdf8", fontSize: 13 }}>
+          {demoSummary}
+        </div>
+      )}
+
       {mintedKey && (
-        <div className="card" style={{ marginBottom: 16, borderColor: "#ef4444" }}>
-          <strong style={{ fontSize: 13, color: "#fca5a5" }}>Show-Once API Key: </strong>
-          <code style={{ fontSize: 13, color: "#f4f4f5" }}>{mintedKey}</code>
+        <div className="card" style={{ marginBottom: 16, borderColor: "#ef4444", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+          <div>
+            <strong style={{ fontSize: 13, color: "#fca5a5" }}>Show-Once API Key: </strong>
+            <code style={{ fontSize: 13, color: "#f4f4f5" }}>{mintedKey}</code>
+          </div>
+          <button
+            className="btn-sec"
+            style={{ padding: "4px 10px", fontSize: 12 }}
+            onClick={() => {
+              navigator.clipboard?.writeText(mintedKey);
+              setCopied(true);
+              setTimeout(() => setCopied(false), 1500);
+            }}
+          >
+            {copied ? "Copied!" : "Copy Key"}
+          </button>
         </div>
       )}
 

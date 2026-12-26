@@ -71,7 +71,7 @@ class AllProvidersFailedError(Exception):
 
 
 def should_retry_or_fallback(err: UpstreamError) -> bool:
-    return err.is_timeout or err.status_code == 429 or err.status_code >= 500
+    return err.is_timeout or err.status_code in (402, 429) or err.status_code >= 500
 
 
 async def execute_with_fallback(
