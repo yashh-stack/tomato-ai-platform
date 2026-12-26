@@ -385,12 +385,18 @@ def create_app(
         raw_key = authorization[7:].strip() if authorization else ""
         session_id = str(body.get("session_id") or f"sess-{uuid.uuid4().hex[:8]}")
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=req.app), base_url="http://tomato-gateway") as gw_client:
-            result = await st.refund_agent.run_turn(
-                gateway_client=gw_client,
-                api_key=raw_key,
-                user_message=str(body["message"]),
-                session_id=session_id,
-            )
+            try:
+                result = await st.refund_agent.run_turn(
+                    gateway_client=gw_client,
+                    api_key=raw_key,
+                    user_message=str(body["message"]),
+                    session_id=session_id,
+                )
+            except httpx.HTTPStatusError as exc:
+                raise HTTPException(
+                    status_code=exc.response.status_code,
+                    detail=exc.response.text[:400],
+                ) from exc
         return result
 
     @app.get("/api/shadow/compare")

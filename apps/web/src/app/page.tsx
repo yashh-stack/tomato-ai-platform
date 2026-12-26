@@ -33,28 +33,24 @@ export default function ControlPlanePage() {
   const [mintedKey, setMintedKey] = useState<string>("");
 
   const refreshAll = useCallback(async () => {
-    try {
-      const [h, m, t, p, er, tr, sh, ab] = await Promise.all([
-        apiFetch<HealthResponse>("/api/health?deep=true"),
-        apiFetch<MetricsResponse>("/api/metrics"),
-        apiFetch<{ teams: TeamItem[] }>("/api/teams"),
-        apiFetch<{ prompts: PromptItem[] }>("/api/prompts"),
-        apiFetch<{ runs: EvalRunItem[] }>("/api/evals/runs"),
-        apiFetch<{ traces: TraceItem[] }>("/api/traces?limit=40"),
-        apiFetch<{ comparisons: ShadowComparison[] }>("/api/shadow/compare"),
-        apiFetch<ABMetrics>("/api/ab/metrics"),
-      ]);
-      setHealth(h);
-      setMetrics(m);
-      setTeams(t.teams || []);
-      setPrompts(p.prompts || []);
-      setEvalRuns(er.runs || []);
-      setTraces(tr.traces || []);
-      setShadowComps(sh.comparisons || []);
-      setAbMetrics(ab);
-    } catch {
-      // Gateway offline in static preview
-    }
+    const [h, m, t, p, er, tr, sh, ab] = await Promise.allSettled([
+      apiFetch<HealthResponse>("/api/health?deep=true"),
+      apiFetch<MetricsResponse>("/api/metrics"),
+      apiFetch<{ teams: TeamItem[] }>("/api/teams"),
+      apiFetch<{ prompts: PromptItem[] }>("/api/prompts"),
+      apiFetch<{ runs: EvalRunItem[] }>("/api/evals/runs"),
+      apiFetch<{ traces: TraceItem[] }>("/api/traces?limit=40"),
+      apiFetch<{ comparisons: ShadowComparison[] }>("/api/shadow/compare"),
+      apiFetch<ABMetrics>("/api/ab/metrics"),
+    ]);
+    if (h.status === "fulfilled") setHealth(h.value);
+    if (m.status === "fulfilled") setMetrics(m.value);
+    if (t.status === "fulfilled") setTeams(t.value.teams || []);
+    if (p.status === "fulfilled") setPrompts(p.value.prompts || []);
+    if (er.status === "fulfilled") setEvalRuns(er.value.runs || []);
+    if (tr.status === "fulfilled") setTraces(tr.value.traces || []);
+    if (sh.status === "fulfilled") setShadowComps(sh.value.comparisons || []);
+    if (ab.status === "fulfilled") setAbMetrics(ab.value);
   }, []);
 
   useEffect(() => {

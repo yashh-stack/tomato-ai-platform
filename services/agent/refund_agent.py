@@ -156,7 +156,7 @@ class RefundAgentService:
         tool_trace: list[dict[str, Any]] = []
         trace_ids: list[str] = []
 
-        for _ in range(4):
+        for _ in range(8):
             resp = await gateway_client.post(
                 "/v1/chat/completions",
                 headers={"Authorization": f"Bearer {api_key}", "X-Tomato-Session-Id": session_id},

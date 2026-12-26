@@ -10,6 +10,15 @@ import orjson
 from services.gateway.schemas import TeamRecord
 
 
+def _parse_jsonb(val: Any) -> dict[str, Any]:
+    if not val:
+        return {}
+    if isinstance(val, str):
+        parsed = orjson.loads(val)
+        return dict(parsed) if isinstance(parsed, dict) else {}
+    return dict(val)
+
+
 def hash_api_key(raw_key: str) -> str:
     return hashlib.sha256(raw_key.encode("utf-8")).hexdigest()
 
@@ -70,8 +79,8 @@ class TeamStore:
             budget_micro_inr=row["budget_micro_inr"],
             spent_micro_inr=row["spent_micro_inr"],
             routing_policy=row["routing_policy"],
-            ab_config=dict(row["ab_config"] or {}),
-            shadow_config=dict(row["shadow_config"] or {}),
+            ab_config=_parse_jsonb(row["ab_config"]),
+            shadow_config=_parse_jsonb(row["shadow_config"]),
             blocked_topics=list(row["blocked_topics"] or []),
             is_eval_team=bool(row["is_eval_team"]),
         )
@@ -130,8 +139,8 @@ class TeamStore:
                 budget_micro_inr=row["budget_micro_inr"],
                 spent_micro_inr=row["spent_micro_inr"],
                 routing_policy=row["routing_policy"],
-                ab_config=dict(row["ab_config"] or {}),
-                shadow_config=dict(row["shadow_config"] or {}),
+                ab_config=_parse_jsonb(row["ab_config"]),
+                shadow_config=_parse_jsonb(row["shadow_config"]),
                 blocked_topics=list(row["blocked_topics"] or []),
                 is_eval_team=bool(row["is_eval_team"]),
             )
