@@ -1,0 +1,15 @@
+name: Keep-Alive Health Ping
+
+on:
+  schedule:
+    - cron: "0 6 * * *"
+  workflow_dispatch:
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping Cloud Run deep health (Postgres + Redis)
+        run: |
+          curl -fsS "https://tomato-gateway-261859968043.asia-south1.run.app/api/health?deep=true" | head -c 500
+          echo ""

@@ -178,6 +178,7 @@ def create_app(
             )
         return team
 
+    @app.get("/health")
     @app.get("/api/health")
     async def health(req: Request, deep: bool = Query(default=False)) -> dict[str, Any]:
         st = _state(req)
