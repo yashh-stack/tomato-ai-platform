@@ -442,3 +442,34 @@ def test_refund_agent_deterministic_tools():
     assert elig2["eligible"] is True and elig2["recommended_inr"] == 160.0
     ref = ag.issue_refund("ORD-9001", 320.0, "cold", "s1")
     assert ref["status"] == "issued" and len(ag.refund_ledger) == 1
+
+
+def test_hinglish_and_hindi_labeled_pii_zero_order_id_fp():
+    valid_aad = _valid_aadhaar("7")
+    txt = (
+        f"aadhaar: {valid_aad}, pan: ABCDE1234F, mera no 9876543210, "
+        f"आधार {valid_aad}, पैन FGHIJ5678K, मोबाइल +91 9811223344, order ORD-102938475612"
+    )
+    res = redact_pii(txt)
+    assert res.count == 6
+    assert "ORD-102938475612" in res.text
+    assert valid_aad not in res.text
+    assert "ABCDE1234F" not in res.text
+    assert "FGHIJ5678K" not in res.text
+
+
+def test_mcp_http_jsonrpc_and_health_redis_mode():
+    c, _, _ = _client("ok")
+    with c:
+        h = c.get("/api/health").json()
+        assert h["redis_mode"] == "enforcing"
+
+        init_r = c.post("/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "initialize"}).json()
+        assert init_r["result"]["serverInfo"]["name"] == "Tomato AI Platform Intelligence"
+
+        list_r = c.post("/mcp", json={"jsonrpc": "2.0", "id": 2, "method": "tools/list"}).json()
+        names = {t["name"] for t in list_r["result"]["tools"]}
+        assert {"top_spending_teams", "get_provider_health", "get_cache_stats", "search_redacted_traces"} <= names
+
+        call_r = c.post("/mcp", json={"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "get_provider_health", "arguments": {}}}).json()
+        assert "groq" in call_r["result"]["content"][0]["text"]

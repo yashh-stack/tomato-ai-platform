@@ -7,6 +7,7 @@ export interface ProviderCB {
 
 export interface HealthResponse {
   status: string;
+  redis_mode?: "enforcing" | "degraded_fail_open";
   providers: Record<string, ProviderCB>;
   deep?: { redis: boolean; postgres: boolean };
 }

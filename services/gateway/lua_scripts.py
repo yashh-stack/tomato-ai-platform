@@ -100,6 +100,7 @@ class BudgetEnforcer:
         self._redis = redis_client
         self._reserve_script: Any = None
         self._reconcile_script: Any = None
+        self.mode: str = "enforcing" if redis_client is not None else "degraded_fail_open"
 
     def _ensure_scripts(self) -> None:
         if self._reserve_script is None and self._redis is not None:
@@ -154,9 +155,11 @@ class BudgetEnforcer:
                 reason = res[1].decode("utf-8") if isinstance(res[1], bytes) else str(res[1])
                 retry_after = int(res[2])
 
+            self.mode = "enforcing"
             return BudgetReservation(ok, reason, retry_after, est_cost_micro_inr, est_tokens)
         except Exception:
             # Fail-open to allow request if Redis is unavailable/quota-exceeded
+            self.mode = "degraded_fail_open"
             return BudgetReservation(True, "ok", 0, est_cost_micro_inr, est_tokens)
 
     async def reconcile(

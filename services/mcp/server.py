@@ -185,5 +185,47 @@ async def recent_guardrail_blocks(limit: int = 20) -> list[dict[str, Any]]:
     return blocked[:limit]
 
 
+@mcp.tool()
+def get_provider_health() -> dict[str, Any]:
+    """Alias for provider_health_summary: return Circuit Breaker state for all providers."""
+    return provider_health_summary()
+
+
+@mcp.tool()
+async def get_cache_stats() -> dict[str, Any]:
+    """Alias for cache_savings_report: return semantic cache hit rate and INR savings."""
+    return await cache_savings_report()
+
+
+@mcp.tool()
+async def search_redacted_traces(limit: int = 20) -> list[dict[str, Any]]:
+    """Return recent redacted trace summaries (zero raw PII)."""
+    db_pool = _get_db_pool()
+    if db_pool is not None:
+        rows = await db_pool.fetch(
+            """
+            SELECT trace_id::text, team_id::text, provider, model, status,
+                   cache_hit, pii_redacted_count, guardrail_blocked, latency_ms, cost_micro_inr
+            FROM traces
+            ORDER BY created_at DESC
+            LIMIT $1
+            """,
+            limit,
+        )
+        return [dict(r) for r in rows]
+    return [
+        {
+            "trace_id": t.get("trace_id"),
+            "team_id": t.get("team_id"),
+            "provider": t.get("provider"),
+            "model": t.get("model"),
+            "status": t.get("status"),
+            "cache_hit": t.get("cache_hit", False),
+            "pii_redacted_count": t.get("pii_redacted_count", 0),
+        }
+        for t in _get_traces()[:limit]
+    ]
+
+
 if __name__ == "__main__":
     mcp.run()

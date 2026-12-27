@@ -22,6 +22,7 @@ from services.gateway.ab_router import compute_ab_z_test, select_ab_variant
 from services.gateway.auth import TeamStore, generate_api_key
 from services.gateway.cache import (
     SemanticCache,
+    canonical_query_text,
     compute_response_format_hash,
     is_cache_eligible,
 )
@@ -126,7 +127,7 @@ def create_app(
         own_db = False
 
         if r_client is None and cfg.redis_url:
-            r_client = aioredis.from_url(cfg.redis_url, decode_responses=False, max_connections=100)
+            r_client = aioredis.from_url(cfg.redis_url, decode_responses=False, max_connections=15)
             own_redis = True
         if d_pool is None and cfg.database_url:
             d_pool = await asyncpg.create_pool(cfg.database_url, min_size=2, max_size=15)
@@ -182,6 +183,7 @@ def create_app(
         st = _state(req)
         result: dict[str, Any] = {
             "status": "ok",
+            "redis_mode": st.budget.mode,
             "providers": {name: cb.snapshot() for name, cb in st.breakers.items()},
         }
         if deep:
@@ -190,16 +192,65 @@ def create_app(
             if st.redis is not None:
                 try:
                     redis_ok = bool(await st.redis.ping())
+                    st.budget.mode = "enforcing"
                 except Exception:
                     redis_ok = False
+                    st.budget.mode = "degraded_fail_open"
             if st.db_pool is not None:
                 try:
                     val = await st.db_pool.fetchval("SELECT 1")
                     db_ok = val == 1
                 except Exception:
                     db_ok = False
+            result["redis_mode"] = st.budget.mode
             result["deep"] = {"redis": redis_ok, "postgres": db_ok}
         return result
+
+    @app.post("/mcp")
+    async def mcp_jsonrpc(body: dict[str, Any]) -> dict[str, Any]:
+        """Read-only JSON-RPC 2.0 endpoint exposing MCP platform intelligence tools."""
+        rpc_id = body.get("id")
+        method = body.get("method", "")
+        params = body.get("params") or {}
+        if method == "initialize":
+            return {
+                "jsonrpc": "2.0",
+                "id": rpc_id,
+                "result": {
+                    "protocolVersion": "2024-11-05",
+                    "serverInfo": {"name": "Tomato AI Platform Intelligence", "version": "1.0.0"},
+                    "capabilities": {"tools": {}},
+                },
+            }
+        tools_meta = [
+            {"name": "top_spending_teams", "description": "Top spending teams by INR in window", "inputSchema": {"type": "object", "properties": {"window": {"type": "string", "default": "24h"}}}},
+            {"name": "get_provider_health", "description": "Circuit Breaker states for LLM providers", "inputSchema": {"type": "object", "properties": {}}},
+            {"name": "get_cache_stats", "description": "Semantic cache hit rate & INR savings", "inputSchema": {"type": "object", "properties": {}}},
+            {"name": "search_redacted_traces", "description": "Recent zero-PII trace summaries", "inputSchema": {"type": "object", "properties": {"limit": {"type": "integer", "default": 20}}}},
+        ]
+        if method == "tools/list":
+            return {"jsonrpc": "2.0", "id": rpc_id, "result": {"tools": tools_meta}}
+        if method == "tools/call":
+            t_name = str(params.get("name", ""))
+            args = params.get("arguments") or {}
+            dispatch: dict[str, Any] = {
+                "top_spending_teams": mcp_server.top_spending_teams,
+                "get_provider_health": mcp_server.get_provider_health,
+                "provider_health_summary": mcp_server.provider_health_summary,
+                "get_cache_stats": mcp_server.get_cache_stats,
+                "cache_savings_report": mcp_server.cache_savings_report,
+                "search_redacted_traces": mcp_server.search_redacted_traces,
+                "recent_guardrail_blocks": mcp_server.recent_guardrail_blocks,
+                "compare_eval_runs": mcp_server.compare_eval_runs,
+            }
+            fn = dispatch.get(t_name)
+            if fn is None:
+                return {"jsonrpc": "2.0", "id": rpc_id, "error": {"code": -32601, "message": f"Unknown tool: {t_name}"}}
+            res = fn(**args)
+            if hasattr(res, "__await__"):
+                res = await res
+            return {"jsonrpc": "2.0", "id": rpc_id, "result": {"content": [{"type": "text", "text": orjson.dumps(res).decode("utf-8")}]}}
+        return {"jsonrpc": "2.0", "id": rpc_id, "error": {"code": -32601, "message": f"Method not found: {method}"}}
 
     @app.get("/api/traces")
     async def list_traces(req: Request, limit: int = Query(default=50, ge=1, le=200)) -> dict[str, Any]:
@@ -537,7 +588,13 @@ def create_app(
             raise HTTPException(status_code=503, detail="No configured LLM providers available")
 
         ab_variant_name: str | None = None
-        ab_choice = select_ab_variant(team.ab_config, x_tomato_session_id)
+        ab_experiment_id: str | None = team.ab_config.get("experiment_id") if team.ab_config else None
+        ab_choice = select_ab_variant(
+            team.ab_config,
+            x_tomato_session_id,
+            team_id=team.id,
+            prompt_text=canonical_query_text(cleaned_messages),
+        )
         if ab_choice is not None:
             ab_variant_name = str(ab_choice.get("name", "A"))
             if ab_choice.get("model"):
@@ -756,6 +813,7 @@ def create_app(
                     "provider": used_provider,
                     "model": used_model,
                     "ab_variant": ab_variant_name,
+                    "ab_experiment_id": ab_experiment_id,
                     "shadow": False,
                     "tokens_in": actual_in,
                     "tokens_out": actual_out,
@@ -881,6 +939,7 @@ def create_app(
                     "provider": used_provider,
                     "model": used_model,
                     "ab_variant": ab_variant_name,
+                    "ab_experiment_id": ab_experiment_id,
                     "shadow": False,
                     "tokens_in": usage_in,
                     "tokens_out": usage_out,

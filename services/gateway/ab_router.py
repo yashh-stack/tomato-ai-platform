@@ -6,8 +6,14 @@ import random
 from typing import Any
 
 
-def select_ab_variant(ab_config: dict[str, Any], session_id: str | None = None) -> dict[str, Any] | None:
-    """Weighted A/B variant selector with optional sticky session hashing."""
+def select_ab_variant(
+    ab_config: dict[str, Any],
+    session_id: str | None = None,
+    *,
+    team_id: str = "",
+    prompt_text: str = "",
+) -> dict[str, Any] | None:
+    """Weighted A/B variant selector with deterministic hash bucket (team_id + session_or_prompt)."""
     variants = ab_config.get("variants") or []
     if not variants:
         return None
@@ -15,8 +21,9 @@ def select_ab_variant(ab_config: dict[str, Any], session_id: str | None = None) 
     if total_weight <= 0:
         return variants[0]
 
-    if session_id:
-        digest = hashlib.sha256(session_id.encode("utf-8")).digest()
+    seed = f"{team_id}:{session_id or prompt_text}"
+    if session_id or prompt_text:
+        digest = hashlib.sha256(seed.encode("utf-8")).digest()
         bucket = int.from_bytes(digest[:4], "big") % total_weight
     else:
         bucket = random.randint(0, total_weight - 1)
