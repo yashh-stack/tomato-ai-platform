@@ -1,58 +1,77 @@
-# Tomato AI Platform (India AI Open · Round 2 · AI Engineer — Scale)
+# Tomato AI Platform
 
-**Deterministic LLM Gateway, Semantic Cache, EN/HI Guardrails, Prompt Evals, Refund-Resolution Agent, Shadow Traffic, A/B Routing & FastMCP Intelligence.**
-
-> *"LLMs advise; the deterministic state machine decides."*
+Production LLM Gateway, two-tier Semantic Cache, EN/HI/Hinglish Guardrails, Prompt Registry & Evals, Refund-Resolution Agent, Shadow Traffic, A/B Routing, and FastMCP Server.
 
 [![CI](https://github.com/yashh-stack/tomato-ai-platform/actions/workflows/ci.yml/badge.svg)](https://github.com/yashh-stack/tomato-ai-platform/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](./LICENSE)
 [![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-blue.svg)](https://www.python.org/downloads/)
 [![Next.js 15](https://img.shields.io/badge/Next.js-15-black.svg)](https://nextjs.org/)
 
-**Live Control Plane (Incognito Public):** `https://web-five-ruddy-46.vercel.app`  
-**Live Gateway API (`asia-south1`):** `https://tomato-gateway-261859968043.asia-south1.run.app` (`GET /api/health?deep=true`)  
-**Demo Key (Viewer / Playground):** `tmt_demo_tomato_viewer_key_2026` *(or mint ephemeral key via `POST /api/eval/team`)*
+- **Live Control Plane (Incognito):** `https://web-five-ruddy-46.vercel.app`
+- **Live Gateway API (`asia-south1`):** `https://tomato-gateway-261859968043.asia-south1.run.app` (`GET /health?deep=true`)
+- **Demo Viewer Key:** `tmt_demo_tomato_viewer_key_2026` *(or mint an isolated team key via `POST /api/eval/team`)*
 
 ---
 
-## CPU-First Hot-Path & Indian Compliance Architecture
+## Design Principles
 
-- **Zero-GPU Hot Path (`fastembed` ONNX + Redis Lua):** Local 384-dim `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2` (`14.76 ms` warm on Hindi query) + atomic integer `micro_inr` Lua billing (`1 INR = 1,000,000 micro_inr`) avoids external embedding RTT/429s and GPU SLM overhead.
-- **DPDP Act 2023 & UIDAI PII Minimization:** Pre-provider & pre-log redaction normalizes Devanagari digits (`०-९` → `0-9`), validates Aadhaar `[2-9]` + Verhoeff checksum (zero false positives on order IDs), masks PAN / `+91` phones / UPI handles / emails, and scrubs LLM outputs before trace/cache persistence.
+LLMs advise; the deterministic state machine decides. Input validation, PII scrubbing, budget checks, and circuit breaking run deterministically in Python and Redis Lua before any model call.
+
+- **CPU-First Hot Path:** In-process quantized ONNX embeddings (`fastembed`, 384-dim `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2`, `14.76 ms` warm on Hindi queries) and integer `micro_inr` Redis Lua billing (`1 INR = 1,000,000 micro_inr`) eliminate external embedding round-trips and 429s.
+- **DPDP Act 2023 & UIDAI PII Minimization:** Prompts and LLM outputs are scrubbed before trace or cache persistence. Devanagari digits (`०-९`) normalize to ASCII before regex and Verhoeff Aadhaar checksum checks, preventing false positives on order IDs.
 
 ---
 
-## Feature Status Matrix
+## Feature Matrix
 
-| ID | Capability | Status | Key Implementation |
+| ID | Capability | Status | Implementation |
 | :--- | :--- | :--- | :--- |
-| **M1** | OpenAI-Compat Gateway | Verified | FastAPI + `orjson` + pooled `httpx.AsyncClient`, SHA-256 keys, sync/SSE/tools/`json_schema` |
-| **M2** | Routing & Circuit Breaker | Verified | `cheapest`/`fastest`/`best`, `3s/8s/12s` timeouts, CB trips only on `429`/`5xx`/timeout, `X-Tomato-Chaos` |
-| **M3** | Atomic INR Budgets & RPM | Verified | Redis Lua `micro_inr` (`bigint`), cold-key `HSETNX` hydration, full refund on failure, `429` envelopes |
-| **M4** | 2-Tier Semantic Cache | Verified | L1 Redis exact hash + L2 `pgvector` HNSW (`vector(384)` `fastembed`, `iterative_scan`), cache-hit traces |
-| **M5+B3** | EN/HI/Hinglish Guardrails | Verified | Devanagari digit norm + Aadhaar `[2-9]` + Verhoeff checksum, PAN/Phone/Email/UPI, output scrub, 1-retry JSON repair |
-| **M6** | Prompt Registry & Evals | Verified | Versioned templates, Pub/Sub + 30s TTL fallback, v1 vs v2 runner, `refusal_count` zero-div guard |
-| **M7** | Async Observability | Verified | Non-blocking bounded queue -> Redis Streams `XADD` -> lifespan `XREADGROUP` worker + DLQ |
-| **M8** | Tomato Refund Agent | Verified | Calls ONLY `/v1/chat/completions`, Mock Orders DB + Hybrid RAG (`BM25` + `vector(384)` + RRF + safety filter) |
-| **G1** | Dark-Mode Control Plane | Verified | Next.js 15 (`apps/web`) — Overview (1-click Demo + Copy-curl), Teams/Keys, Routing & A/B, Prompts/Evals, Traces, Refund Agent, MCP |
+| **M1** | OpenAI-Compat Gateway | Verified | FastAPI + `orjson` + pooled `httpx.AsyncClient`, SHA-256 API keys, sync/SSE/tools/`json_schema` |
+| **M2** | Routing & Circuit Breaker | Verified | `cheapest`/`fastest`/`best` policies, `3s/8s/12s` timeouts, CB trips on `429`/`5xx`/timeout, `X-Tomato-Chaos` |
+| **M3** | Atomic INR Budgets & RPM | Verified | Redis Lua `micro_inr` (`bigint`), cold-key `HSETNX` hydration, full refund on total failure, `429` envelopes |
+| **M4** | 2-Tier Semantic Cache | Verified | L1 Redis exact hash + L2 `pgvector` HNSW (`vector(384)`, `hnsw.iterative_scan`), tenant-isolated, emits hit traces |
+| **M5+B3** | EN/HI/Hinglish Guardrails | Verified | Devanagari normalization, Aadhaar `[2-9]` + Verhoeff, PAN/Phone/Email/UPI, output scrub, 1-retry JSON repair |
+| **M6** | Prompt Registry & Evals | Verified | Versioned templates, Redis Pub/Sub + 30s TTL fallback, v1 vs v2 runner, `refusal_count` zero-div guard |
+| **M7** | Async Observability | Verified | Bounded non-blocking queue -> Redis Streams `XADD` -> lifespan `XREADGROUP` worker (`1s->10s` backoff) + DLQ |
+| **M8** | Tomato Refund Agent | Verified | Calls only `/v1/chat/completions`, Mock Orders DB + Hybrid RAG (`BM25` + `vector(384)` + RRF + safety filter) |
+| **G1** | Dark-Mode Control Plane | Verified | Next.js 15 (`apps/web`): Overview (1-click Demo + Copy-`curl`), Teams/Keys, Routing & A/B, Prompts/Evals, Traces, Refund Agent, MCP |
 | **G2** | 50-SSE Load Test | Verified | `scripts/load_test.py` (`Server-Timing: gw, embed, upstream`) |
-| **G3** | Shadow Traffic | Verified | Async post-response mirror, skips Lua budget & cache writes under separate daily cap |
+| **G3** | Shadow Traffic | Verified | Async post-response mirror; skips Lua budget deduction and cache writes under a separate daily cap |
 | **B1** | FastMCP Server (`/mcp`) | Verified | `services/mcp/server.py` + `POST /mcp` JSON-RPC (`top_spending_teams`, `get_provider_health`, `get_cache_stats`, `search_redacted_traces`, `compare_eval_runs`, `recent_guardrail_blocks`) |
-| **B2** | A/B Routing + z-test | Verified | Weighted split + sticky session hash + two-sample z-test & p-value |
+| **B2** | A/B Routing + z-test | Verified | Weighted split + deterministic `team_id:session_or_prompt` hash + two-sample z-test & p-value |
 
 ---
 
-## G2 Live Load Test (`scripts/load_test.py`)
+## Live Load Test (`scripts/load_test.py`)
 
 Command:
 ```bash
 python scripts/load_test.py --url https://tomato-gateway-261859968043.asia-south1.run.app --concurrency 50 --out scripts/load_test_live.json
 ```
 
-Measured live output (`scripts/load_test_live.json`, Cloud Run `asia-south1` + Redis Cloud `asia-south1` + Supabase `pgvector 0.8.2` + Groq `openai/gpt-oss-20b`):
+Measured output (`scripts/load_test_live.json`, Cloud Run `asia-south1` + Redis Cloud `asia-south1` + Supabase `pgvector 0.8.2` + Groq `openai/gpt-oss-20b`):
 - **Concurrency:** `50` simultaneous SSE streams (`50/50` HTTP `200`, `0` errors)
 - **Gateway Overhead (`Server-Timing: gw`):** `p50 = 8.73 ms`, `p95 = 32.50 ms`, `p99 = 37.53 ms`
 - **SSE TTFB:** `p50 = 1506.61 ms`, `p95 = 1913.96 ms`, `p99 = 1936.43 ms`
+
+---
+
+## Repository Structure
+
+```text
+├── apps/web/                 # Next.js 15 dark-mode Control Plane (7 tabs)
+├── infra/
+│   ├── docker-compose.yml    # Local Redis 7 + pgvector/pgvector:pg17
+│   └── migrations/           # 001_init.sql (teams, traces, semantic_cache, prompts, orders)
+├── scripts/                  # load_test.py, seed_demo.py, secret_scan.py, verify_live.py
+├── services/
+│   ├── agent/                # Tomato Refund Agent + Hybrid BM25/pgvector RRF retriever
+│   ├── evals/                # Prompt Registry + EvalRunner
+│   ├── gateway/              # FastAPI hot path, router, CB FSM, Redis Lua, cache, guardrails, A/B, shadow
+│   ├── mcp/                  # FastMCP intelligence server (read-only Postgres + trace queries)
+│   └── worker/               # Redis Streams XREADGROUP consumer + Postgres batch writer + DLQ
+└── tests/                    # 52 unit & integration tests (M1-M8, G3, B1-B3)
+```
 
 ---
 
@@ -60,11 +79,12 @@ Measured live output (`scripts/load_test_live.json`, Cloud Run `asia-south1` + R
 
 ```bash
 cp .env.example .env
-# Add GROQ_API_KEY, GEMINI_API_KEY, DATABASE_URL, REDIS_URL
+# Populate GROQ_API_KEY, OPENROUTER_API_KEY (or GEMINI_API_KEY), DATABASE_URL, REDIS_URL
+docker compose -f infra/docker-compose.yml up -d
 python -m venv .venv
-.venv\Scripts\python.exe -m pip install -e ".[dev]"
-.venv\Scripts\python.exe -m pytest -v tests/
-.venv\Scripts\python.exe -m uvicorn services.gateway.main:app --port 8000
+.venv/Scripts/python.exe -m pip install -e ".[dev]"
+.venv/Scripts/python.exe -m pytest -v tests/
+.venv/Scripts/python.exe -m uvicorn services.gateway.main:app --port 8000
 ```
 
 Frontend (`apps/web`):
@@ -72,17 +92,19 @@ Frontend (`apps/web`):
 cd apps/web && npm install && npm run dev
 ```
 
-### Eval Hooks (`ENABLE_EVAL_HOOKS=true`, default `true`)
-- `GET /api/eval/providers` -> `{"providers": ["groq", "gemini"]}`
-- `POST /api/eval/team` -> mints show-once `api_key` (`tmt_...`), guarded by per-IP RPM + `GLOBAL_EVAL_DAILY_CAP_INR`
-- `GET /api/health?deep=true` -> checks Postgres + Redis + Circuit Breaker states (used by 10-min uptime cron)
+### Eval & Health Contract (`ENABLE_EVAL_HOOKS=true`)
+- `GET /api/eval/providers` -> returns configured providers matching `X-Tomato-Chaos: fail-provider=<name>`
+- `POST /api/eval/team` -> mints a show-once `api_key` (`tmt_...`), guarded by per-IP RPM and `GLOBAL_EVAL_DAILY_CAP_INR`
+- `GET /health?deep=true` (alias `/api/health?deep=true`) -> verifies Postgres, Redis, `redis_mode` (`enforcing` vs `degraded_fail_open`), and Circuit Breaker states
 
 ---
 
-## FastMCP Demo Query (`services/mcp/server.py`)
-`"which team spent the most yesterday?"` -> invokes `top_spending_teams(window="yesterday")` and returns ranked INR spend + request counts from `services/mcp/server.py`.
+## FastMCP Demo Query
+`"which team spent the most yesterday?"` -> invokes `top_spending_teams(window="yesterday")` in [services/mcp/server.py](./services/mcp/server.py) and returns ranked INR spend and request counts.
 
 ---
 
-## AI Usage Log
-See [AI_USAGE_LOG.md](./AI_USAGE_LOG.md) for the full transparent breakdown of AI-assisted scaffolding vs. human architecture, patches, and verification.
+## Documentation & Logs
+- [ARCHITECTURE.md](./ARCHITECTURE.md) — System diagrams, hot-path latency budget, Redis Lua & SQL specs, 10x failure matrix
+- [AI_USAGE_LOG.md](./AI_USAGE_LOG.md) — Transparent log of AI-generated scaffolding vs. human architecture and debugging
+- [WALKTHROUGH_PREP.md](./WALKTHROUGH_PREP.md) — Defense notes on hot-path boundaries, caching, and 10x scaling

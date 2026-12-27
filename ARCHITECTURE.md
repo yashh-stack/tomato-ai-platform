@@ -1,4 +1,4 @@
-# Tomato AI Platform — Architecture & Design Trade-Offs
+# Tomato AI Platform — System Architecture
 
 ## 1. Hot Path vs. Cold/Async Path Boundary
 
@@ -14,17 +14,33 @@ flowchart LR
         EMB --> L2["L2 pgvector HNSW (iterative_scan)"]
         L2 -->|Miss| LUA["Redis Lua: Atomic micro_inr Reserve"]
         LUA --> CB["Circuit Breaker + Policy Router"]
-        CB -->|"Pooled httpx (3s/8s/12s)"| LLM["Groq / Gemini / OpenRouter"]
+        CB -->|"Pooled httpx (3s/8s/12s)"| LLM["Groq / OpenRouter / Gemini"]
     end
     GW -.->|"put_nowait -> XADD"| RS[("Redis Stream: tomato:traces")]
     subgraph ColdPath["Cold / Async Path (Zero Client Blocking)"]
-        RS -->|"XREADGROUP"| WK["Lifespan TraceWorker + DLQ"]
+        RS -->|"XREADGROUP (1s->10s backoff)"| WK["Lifespan TraceWorker + DLQ"]
         WK -->|"Batch INSERT"| PG[("Postgres + pgvector")]
         GW -.->|"create_task"| SH["ShadowRunner (No Budget/Cache Write)"]
     end
 ```
 
-## 2. Circuit Breaker State Machine
+---
+
+## 2. Hot-Path Latency Budget
+
+| Stage | Component | Target | Observed / Ceiling | Timeout / Fallback |
+| :--- | :--- | :--- | :--- | :--- |
+| **Ingress & Auth** | FastAPI + `orjson` + SHA-256 LRU | `0.50 ms` | `< 1.20 ms` | `401` on invalid/missing key |
+| **Guardrails** | EN/HI/Hinglish Regex + Verhoeff + Topic | `0.40 ms` | `< 1.00 ms` | `400` on blocked topic |
+| **L1 Cache** | Redis exact canonical hash (`GET`) | `1.50 ms` | `< 3.00 ms` | L2 semantic lookup on miss |
+| **L2 Embed + ANN** | Local `fastembed` (384-dim) + `pgvector` HNSW | `14.76 ms` | `< 25.00 ms` | Bypass to upstream on miss |
+| **Budget & RPM** | Redis Lua `reserve_budget.lua` (`micro_inr`) | `1.50 ms` | `< 4.00 ms` | `429` on quota/RPM; `degraded_fail_open` on Redis outage |
+| **Telemetry Tap** | Bounded `asyncio.Queue.put_nowait` | `0.05 ms` | `< 0.15 ms` | Drop oldest on 10k queue full; never blocks SSE |
+| **Gateway Total** | `Server-Timing: gw` (50-SSE live `asia-south1`) | **`< 15.0 ms`** | **`8.73 ms` p50 / `32.50 ms` p95** | Upstream `3s` connect / `8s` TTFB / `12s` total |
+
+---
+
+## 3. Circuit Breaker State Machine
 
 ```mermaid
 stateDiagram-v2
@@ -35,22 +51,48 @@ stateDiagram-v2
     HALF_OPEN --> OPEN : "Probe fails"
 ```
 
-- **Why `400`/`404` and `X-Tomato-Chaos` never trip the CB:** Client validation errors (`400`) and single-request chaos probes (`X-Tomato-Chaos: fail-provider=<name>`) must not poison global provider availability.
+- **Isolation Rules:** Client errors (`400`, `404`) and single-request `X-Tomato-Chaos: fail-provider=<name>` probes never increment global failure counters.
+- **State Mirroring:** Transitions snapshot to Redis so `/health` and FastMCP (`get_provider_health`) stay consistent across workers.
 
-## 3. Semantic Cache Anti-Poisoning & Recall Safety
-- **Local `fastembed` (`intfloat/multilingual-e5-small`, `vector(384)`):** Eliminates external embedding API RTT, cost, and `429` failures on the hot path.
-- **`hnsw.iterative_scan = 'relaxed_order'`:** Prevents `pgvector` HNSW from returning zero rows when pre-filtering by `team_id`, `model_policy`, `effective_model`, `prompt_version`, `max_tokens`, and `response_format_hash`.
-- **Bypass Rules:** `tools`/`tool_choice` present, `temperature > 0.3`, temporal/account keywords (`today|now|my order|order #|refund status`), `X-Tomato-No-Cache: true`, or PII detected on input/output.
-- **Cosine Threshold (`0.94`):** Rejects entity-swapped queries (*"cold biryani"* vs *"missing coke"*) while capturing genuine paraphrases.
+---
 
-## 4. 10x Traffic Bottleneck Analysis
-1. **Upstream Provider 429/5xx Cascade:** Mitigated by per-provider CB + jittered backoff + multi-provider fallback (`groq` <-> `gemini`).
-2. **Redis Pool / Lua Contention:** Mitigated by single `redis.asyncio` pool (`max_connections=100`) and O(1) integer `micro_inr` Lua scripts (`reserve_budget.lua` / `reconcile_budget.lua`).
-3. **Embedding CPU Contention:** Mitigated by L1 Redis exact hash short-circuit + executor offload for `fastembed`.
-4. **SSE Fan-Out Memory:** Mitigated by zero-copy `orjson` chunk streaming and bounded `10k` telemetry queue.
-## 5. CPU-First Economics & DPDP Act 2023 Compliance
-- **CPU-First Hot Path:** By running `paraphrase-multilingual-MiniLM-L12-v2` (quantized ONNX, `384-dim`, `14.76 ms` warm) in-process alongside O(1) Redis Lua scripts, the gateway eliminates external embedding API round-trips and GPU inference costs on the hot path.
-- **DPDP Act 2023 & UIDAI PII Minimization:**
-  - Every prompt and LLM output is scrubbed deterministically before hitting `tomato:traces` or `semantic_cache`.
-  - Aadhaar detection enforces `[2-9]` leading digit + Devanagari normalization (`०-९` → `0-9`) + Verhoeff checksum so mock order IDs are never corrupted.
-  - Append-only `traces` store zero raw PII (`pii_redacted_count` only).
+## 4. Data Model & Atomic Redis Lua Contract
+
+- **Postgres (`001_init.sql`):**
+  - `teams`: `id`, `name`, `api_key_hash` (SHA-256), `key_prefix`, `rpm_limit`, `budget_micro_inr` (`bigint`), `spent_micro_inr` (`bigint`), `routing_policy`, `blocked_topics` (`jsonb`), `ab_config` (`jsonb`).
+  - `semantic_cache`: `team_id`, `model_policy`, `effective_model`, `prompt_version`, `max_tokens`, `response_format_hash`, `embedding vector(384)` (HNSW index), `ttl_expires_at`.
+  - `traces`: `trace_id`, `session_id`, `team_id`, `provider`, `model`, `ab_variant`, `ab_experiment_id`, `shadow`, `tokens_in`, `tokens_out`, `cost_micro_inr`, `saved_micro_inr`, `latency_ms`, `gateway_overhead_ms`, `cache_hit`, `fallback_used`, `pii_redacted_count`, `schema_repaired`, `guardrail_blocked`, `status`.
+  - `policy_docs`: `content`, `tsv tsvector`, `embedding vector(384)` for Hybrid BM25 + dense RRF retrieval.
+- **Redis Keys & Lua (`services/gateway/lua_scripts.py`):**
+  - `tomato:rpm:{key_prefix}:{minute_bucket}` + `tomato:budget:{team_id}` (`budget_micro_inr`, `spent_micro_inr`, `token_budget`, `tokens_used`).
+  - `reserve_budget.lua` returns `missing` on cold keys -> caller lazy-hydrates via pipelined `HSETNX` -> retries atomically.
+  - `reconcile_budget.lua` settles `actual - estimated` post-call (or refunds `est_cost` when all providers fail).
+
+---
+
+## 5. Semantic Cache Anti-Poisoning & Recall Safety
+
+- **Local `fastembed` (`vector(384)`):** Runs on CPU without external embedding API latency, billing, or rate limits.
+- **HNSW Pre-Filter Safety:** L2 queries set `SET LOCAL hnsw.iterative_scan = 'relaxed_order'` (or exact scan when a team has `< 5,000` cached rows) so `team_id` and metadata filters never return empty recall.
+- **Cache Bypass Contract:** Bypassed whenever `tools`/`tool_choice` are set, `temperature > 0.3`, `X-Tomato-No-Cache: true` is present, PII is detected on input/output, or temporal/account keywords (`today`, `now`, `my order`, `order #`, `refund status`) appear.
+- **Cosine Threshold (`0.94`):** Captures paraphrases while rejecting entity-swapped queries (*"cold biryani"* vs. *"missing coke"*).
+
+---
+
+## 6. Failure Mode & 10x Bottleneck Matrix
+
+| Failure Mode / Bottleneck | Trigger | Detection | Deterministic Mitigation |
+| :--- | :--- | :--- | :--- |
+| **Provider 429 / 5xx Cascade** | Upstream rate limit or outage | `httpx` status / `8s` TTFB timeout | Per-provider CB + jittered backoff + fallback (`groq` <-> `openrouter` <-> `gemini`) |
+| **Redis Pool / Quota Exhaustion** | Connection cap or monthly cmd limit | `redis.asyncio` exception | Singleton pool (`max_connections=15`), adaptive `XREADGROUP` (`1s->10s`), explicit `degraded_fail_open` status |
+| **Postgres Write Lag** | Burst trace volume | Stream lag in `tomato:traces` | `XREADGROUP` batch `INSERT` + DLQ (`tomato:traces:dlq`) off the hot path |
+| **Embedding CPU Contention** | High cache-miss burst | `embed_ms` in `Server-Timing` | L1 Redis exact hash short-circuit + executor offload for `fastembed` |
+| **JSON Schema Drift** | Model returns invalid JSON | `jsonschema.validate()` failure | Exactly 1 deterministic repair retry passing validation error back to model |
+
+---
+
+## 7. DPDP Act 2023 & UIDAI PII Minimization
+
+- Every prompt and LLM output is scrubbed before hitting `tomato:traces` or `semantic_cache`.
+- Aadhaar detection enforces `[2-9]` leading digit + Devanagari normalization (`०-९` -> `0-9`) + Verhoeff checksum so mock order IDs (`ORD-1001`) are never falsely redacted.
+- `traces` and `/mcp` tools expose zero raw PII (`pii_redacted_count` and redacted summaries only).

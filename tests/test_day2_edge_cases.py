@@ -401,7 +401,7 @@ def test_estimate_tokens_and_chaos_parser():
 
 @pytest.mark.parametrize("policy", ["cheapest", "fastest", "best"])
 def test_resolve_candidates_policies(policy: str):
-    pc = ProviderClient(Settings(groq_api_key="g", gemini_api_key="m"))
+    pc = ProviderClient(Settings(groq_api_key="g", gemini_api_key="m", openrouter_api_key=""))
     cands = resolve_candidates("auto", policy, pc)
     assert len(cands) == 2
     assert cands[0].provider == "groq"
