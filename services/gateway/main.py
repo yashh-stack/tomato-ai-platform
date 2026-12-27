@@ -246,9 +246,14 @@ def create_app(
             fn = dispatch.get(t_name)
             if fn is None:
                 return {"jsonrpc": "2.0", "id": rpc_id, "error": {"code": -32601, "message": f"Unknown tool: {t_name}"}}
-            res = fn(**args)
-            if hasattr(res, "__await__"):
-                res = await res
+            try:
+                res = fn(**args)
+                if hasattr(res, "__await__"):
+                    res = await res
+            except TypeError as exc:
+                return {"jsonrpc": "2.0", "id": rpc_id, "error": {"code": -32602, "message": f"Invalid params: {exc}"}}
+            except Exception:
+                return {"jsonrpc": "2.0", "id": rpc_id, "error": {"code": -32603, "message": "Internal tool error"}}
             return {"jsonrpc": "2.0", "id": rpc_id, "result": {"content": [{"type": "text", "text": orjson.dumps(res).decode("utf-8")}]}}
         return {"jsonrpc": "2.0", "id": rpc_id, "error": {"code": -32601, "message": f"Method not found: {method}"}}
 

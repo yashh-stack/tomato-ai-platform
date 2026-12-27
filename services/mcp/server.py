@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
+from datetime import timedelta
 from typing import Any
 
 from mcp.server.mcpserver import MCPServer
@@ -28,7 +29,7 @@ def _get_db_pool() -> Any:
 
 
 async def _query_top_spending_pg(db_pool: Any, window: str) -> list[dict[str, Any]]:
-    interval = "24 hours" if window in ("24h", "yesterday", "1d") else "7 days"
+    interval = timedelta(hours=24) if window in ("24h", "yesterday", "1d") else timedelta(days=7)
     rows = await db_pool.fetch(
         """
         SELECT t.team_id::text AS team_id,
