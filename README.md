@@ -34,10 +34,10 @@
 | **M6** | Prompt Registry & Evals | Verified | Versioned templates, Pub/Sub + 30s TTL fallback, v1 vs v2 runner, `refusal_count` zero-div guard |
 | **M7** | Async Observability | Verified | Non-blocking bounded queue -> Redis Streams `XADD` -> lifespan `XREADGROUP` worker + DLQ |
 | **M8** | Tomato Refund Agent | Verified | Calls ONLY `/v1/chat/completions`, Mock Orders DB + Hybrid RAG (`BM25` + `vector(384)` + RRF + safety filter) |
-| **G1** | Dark-Mode Control Plane | Verified | Next.js 15 (`apps/web`) — Overview, Teams/A/B, Prompts/Evals, Traces/Shadow, Refund Agent Playground |
+| **G1** | Dark-Mode Control Plane | Verified | Next.js 15 (`apps/web`) — Overview (1-click Demo + Copy-curl), Teams/Keys, Routing & A/B, Prompts/Evals, Traces, Refund Agent, MCP |
 | **G2** | 50-SSE Load Test | Verified | `scripts/load_test.py` (`Server-Timing: gw, embed, upstream`) |
 | **G3** | Shadow Traffic | Verified | Async post-response mirror, skips Lua budget & cache writes under separate daily cap |
-| **B1** | FastMCP Server | Verified | `services/mcp/server.py` (`top_spending_teams`, `provider_health_summary`, `cache_savings_report`, `compare_eval_runs`, `recent_guardrail_blocks`) |
+| **B1** | FastMCP Server (`/mcp`) | Verified | `services/mcp/server.py` + `POST /mcp` JSON-RPC (`top_spending_teams`, `get_provider_health`, `get_cache_stats`, `search_redacted_traces`, `compare_eval_runs`, `recent_guardrail_blocks`) |
 | **B2** | A/B Routing + z-test | Verified | Weighted split + sticky session hash + two-sample z-test & p-value |
 
 ---
@@ -49,10 +49,10 @@ Command:
 python scripts/load_test.py --url https://tomato-gateway-261859968043.asia-south1.run.app --concurrency 50 --out scripts/load_test_live.json
 ```
 
-Measured live output (`scripts/load_test_live.json`, Cloud Run `asia-south1` + Upstash Redis + Supabase `pgvector 0.8.2` + Groq `openai/gpt-oss-20b`):
+Measured live output (`scripts/load_test_live.json`, Cloud Run `asia-south1` + Redis + Supabase `pgvector 0.8.2` + Groq `openai/gpt-oss-20b`):
 - **Concurrency:** `50` simultaneous SSE streams (`50/50` HTTP `200`, `0` errors)
-- **Gateway Overhead (`Server-Timing: gw` incl. TLS + Upstash Redis `reserve` RTT):** `p50 = 14.76 ms`, `p95 = 236.12 ms`, `p99 = 289.75 ms`
-- **SSE TTFB:** `p50 = 1024.16 ms`, `p95 = 1196.87 ms`, `p99 = 1228.46 ms`
+- **Gateway Overhead (`Server-Timing: gw`):** `p50 = 18.97 ms`, `p95 = 87.75 ms`, `p99 = 124.51 ms`
+- **SSE TTFB:** `p50 = 1132.61 ms`, `p95 = 1554.26 ms`, `p99 = 1568.94 ms`
 
 ---
 

@@ -30,6 +30,7 @@
 - [x] Live verification: `/api/health?deep=true` (`redis: true, postgres: true`), `POST /api/eval/team`, `/v1/chat/completions` (Groq `openai/gpt-oss-20b`), blocked-topic `400`, Refund Agent `200` (`ORD-9001` ₹320 refund issued), `scripts/secret_scan.py` (`PASS`)
 - [ ] `X-Tomato-Chaos: fail-provider=groq` fallback to Gemini (blocked on Gemini AI Studio `402` prepayment credit depletion; add credits or `OPENROUTER_API_KEY` to turn Step 5 green)
 
-### Day 5 (26 Dec 2026 — Freeze) — Incognito Audit & Final Submission Docs
-- [x] `README.md` updated with live URLs, demo key, and real G2 Cloud Run load test numbers
-- [x] Final incognito browser walkthrough on `https://web-five-ruddy-46.vercel.app` (`0` console/network errors, `Postgres: CONNECTED`, `Redis: CONNECTED`, `ORD-9001` Refund Agent + 33 live traces) & final `<= 600 char` submission blurb
+### Day 5 (26–27 Dec 2026 — Freeze & Hardening) — Incognito Audit, MCP HTTP, UI Overhaul & Submission
+- [x] `README.md` updated with live URLs, demo key, and real G2 Cloud Run load test numbers (`50/50` `200 OK`, `gw p50=18.97 ms`, `p95=87.75 ms`, `p99=124.51 ms`)
+- [x] Phase 1–3 hardening: singleton Redis pool (`max_connections=15`), `degraded_fail_open` vs `enforcing` mode, adaptive `XREADGROUP` backoff, `POST /mcp` JSON-RPC 2.0 + `timedelta` asyncpg fix, deterministic A/B hash + `ab_experiment_id`, 7-tab Next.js UI + 1-click Evaluator Proof + Copy-`curl` card
+- [x] `pytest` (`52 passed`), `ruff`, `secret_scan.py` (`PASS`), live OWASP & MCP probes, and incognito desktop + mobile browser verification

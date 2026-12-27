@@ -192,7 +192,6 @@ def create_app(
             if st.redis is not None:
                 try:
                     redis_ok = bool(await st.redis.ping())
-                    st.budget.mode = "enforcing"
                 except Exception:
                     redis_ok = False
                     st.budget.mode = "degraded_fail_open"
