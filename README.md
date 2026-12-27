@@ -49,10 +49,10 @@ Command:
 python scripts/load_test.py --url https://tomato-gateway-261859968043.asia-south1.run.app --concurrency 50 --out scripts/load_test_live.json
 ```
 
-Measured live output (`scripts/load_test_live.json`, Cloud Run `asia-south1` + Redis + Supabase `pgvector 0.8.2` + Groq `openai/gpt-oss-20b`):
+Measured live output (`scripts/load_test_live.json`, Cloud Run `asia-south1` + Redis Cloud `asia-south1` + Supabase `pgvector 0.8.2` + Groq `openai/gpt-oss-20b`):
 - **Concurrency:** `50` simultaneous SSE streams (`50/50` HTTP `200`, `0` errors)
-- **Gateway Overhead (`Server-Timing: gw`):** `p50 = 18.97 ms`, `p95 = 87.75 ms`, `p99 = 124.51 ms`
-- **SSE TTFB:** `p50 = 1132.61 ms`, `p95 = 1554.26 ms`, `p99 = 1568.94 ms`
+- **Gateway Overhead (`Server-Timing: gw`):** `p50 = 8.73 ms`, `p95 = 32.50 ms`, `p99 = 37.53 ms`
+- **SSE TTFB:** `p50 = 1506.61 ms`, `p95 = 1913.96 ms`, `p99 = 1936.43 ms`
 
 ---
 
