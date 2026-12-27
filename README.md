@@ -13,9 +13,31 @@ Production LLM Gateway, two-tier Semantic Cache, EN/HI/Hinglish Guardrails, Prom
 
 ---
 
-## Design Principles
+## Architecture
 
 LLMs advise; the deterministic state machine decides. Input validation, PII scrubbing, budget checks, and circuit breaking run deterministically in Python and Redis Lua before any model call.
+
+```mermaid
+flowchart LR
+    C["Client / Refund Agent"] -->|"POST /v1/chat/completions"| GW["FastAPI Gateway (Hot Path)"]
+    subgraph HotPath["Hot Path (< 15 ms Overhead SLO)"]
+        GW --> AUTH["SHA-256 Key Lookup (30s LRU + Postgres)"]
+        AUTH --> PII["EN/HI PII Redactor (Regex + Verhoeff)"]
+        PII --> TOPIC["Blocked-Topics Guard"]
+        TOPIC --> L1["L1 Redis Exact Cache"]
+        L1 -->|Miss| EMB["Local ONNX fastembed (384-dim)"]
+        EMB --> L2["L2 pgvector HNSW (iterative_scan)"]
+        L2 -->|Miss| LUA["Redis Lua: Atomic micro_inr Reserve"]
+        LUA --> CB["Circuit Breaker + Policy Router"]
+        CB -->|"Pooled httpx (3s/8s/12s)"| LLM["Groq / OpenRouter / Gemini"]
+    end
+    GW -.->|"put_nowait -> XADD"| RS[("Redis Stream: tomato:traces")]
+    subgraph ColdPath["Cold / Async Path (Zero Client Blocking)"]
+        RS -->|"XREADGROUP (1s->10s backoff)"| WK["Lifespan TraceWorker + DLQ"]
+        WK -->|"Batch INSERT"| PG[("Postgres + pgvector")]
+        GW -.->|"create_task"| SH["ShadowRunner (No Budget/Cache Write)"]
+    end
+```
 
 - **CPU-First Hot Path:** In-process quantized ONNX embeddings (`fastembed`, 384-dim `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2`, `14.76 ms` warm on Hindi queries) and integer `micro_inr` Redis Lua billing (`1 INR = 1,000,000 micro_inr`) eliminate external embedding round-trips and 429s.
 - **DPDP Act 2023 & UIDAI PII Minimization:** Prompts and LLM outputs are scrubbed before trace or cache persistence. Devanagari digits (`०-९`) normalize to ASCII before regex and Verhoeff Aadhaar checksum checks, preventing false positives on order IDs.
