@@ -23,15 +23,19 @@ class TraceWorker:
         self.batch_size = batch_size
         self._task: asyncio.Task[None] | None = None
         self._running = False
+        self._group_ready = False
         self.persisted_count = 0
 
     async def ensure_group(self) -> None:
-        if self._redis is None:
+        if self._redis is None or self._group_ready:
             return
         try:
             await self._redis.xgroup_create(STREAM_KEY, GROUP_NAME, id="0", mkstream=True)
+            self._group_ready = True
         except Exception as exc:
-            if "BUSYGROUP" not in str(exc):
+            if "BUSYGROUP" in str(exc):
+                self._group_ready = True
+            else:
                 raise
 
     def start(self) -> None:
@@ -59,7 +63,7 @@ class TraceWorker:
             CONSUMER_NAME,
             {STREAM_KEY: ">"},
             count=self.batch_size,
-            block=200,
+            block=5000,
         )
         if not entries:
             return 0
@@ -139,13 +143,20 @@ class TraceWorker:
         return len(rows)
 
     async def run_loop(self) -> None:
+        idle_sleep = 1.0
         while self._running:
             try:
-                await self.process_once()
+                processed = await self.process_once()
+                if processed > 0:
+                    idle_sleep = 0.2
+                else:
+                    # Adaptive backoff on idle stream to avoid burning Redis command quotas
+                    await asyncio.sleep(idle_sleep)
+                    idle_sleep = min(10.0, idle_sleep * 1.5)
             except asyncio.CancelledError:
                 raise
             except Exception:
-                await asyncio.sleep(0.5)
+                await asyncio.sleep(5.0)
 
 
 async def _standalone_main() -> None:

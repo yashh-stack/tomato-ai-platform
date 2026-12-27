@@ -110,11 +110,16 @@ class BudgetEnforcer:
         if self._redis is None:
             return
         budget_key = f"tomato:budget:{team.id}"
-        # HSETNX avoids clobbering concurrent updates on cold start
-        await self._redis.hsetnx(budget_key, "budget_micro_inr", team.budget_micro_inr)
-        await self._redis.hsetnx(budget_key, "spent_micro_inr", team.spent_micro_inr)
-        await self._redis.hsetnx(budget_key, "token_budget", team.token_budget)
-        await self._redis.hsetnx(budget_key, "tokens_used", 0)
+        try:
+            # Single HSETNX or pipelined hydration; falls back gracefully on Redis quota errors
+            pipe = self._redis.pipeline()
+            pipe.hsetnx(budget_key, "budget_micro_inr", team.budget_micro_inr)
+            pipe.hsetnx(budget_key, "spent_micro_inr", team.spent_micro_inr)
+            pipe.hsetnx(budget_key, "token_budget", team.token_budget)
+            pipe.hsetnx(budget_key, "tokens_used", 0)
+            await pipe.execute()
+        except Exception:
+            pass
 
     async def reserve(
         self,
@@ -130,16 +135,7 @@ class BudgetEnforcer:
         rpm_key = f"tomato:rpm:{team.key_prefix}:{minute_bucket}"
         budget_key = f"tomato:budget:{team.id}"
 
-        res = await self._reserve_script(
-            keys=[rpm_key, budget_key],
-            args=[team.rpm_limit, est_cost_micro_inr, est_tokens, 120],
-        )
-        ok = int(res[0]) == 1
-        reason = res[1].decode("utf-8") if isinstance(res[1], bytes) else str(res[1])
-        retry_after = int(res[2])
-
-        if not ok and reason == "missing":
-            await self.hydrate_team(team)
+        try:
             res = await self._reserve_script(
                 keys=[rpm_key, budget_key],
                 args=[team.rpm_limit, est_cost_micro_inr, est_tokens, 120],
@@ -148,7 +144,20 @@ class BudgetEnforcer:
             reason = res[1].decode("utf-8") if isinstance(res[1], bytes) else str(res[1])
             retry_after = int(res[2])
 
-        return BudgetReservation(ok, reason, retry_after, est_cost_micro_inr, est_tokens)
+            if not ok and reason == "missing":
+                await self.hydrate_team(team)
+                res = await self._reserve_script(
+                    keys=[rpm_key, budget_key],
+                    args=[team.rpm_limit, est_cost_micro_inr, est_tokens, 120],
+                )
+                ok = int(res[0]) == 1
+                reason = res[1].decode("utf-8") if isinstance(res[1], bytes) else str(res[1])
+                retry_after = int(res[2])
+
+            return BudgetReservation(ok, reason, retry_after, est_cost_micro_inr, est_tokens)
+        except Exception:
+            # Fail-open to allow request if Redis is unavailable/quota-exceeded
+            return BudgetReservation(True, "ok", 0, est_cost_micro_inr, est_tokens)
 
     async def reconcile(
         self,
@@ -166,4 +175,7 @@ class BudgetEnforcer:
         delta_tokens = actual_tokens - est_tokens
         if delta_cost == 0 and delta_tokens == 0:
             return
-        await self._reconcile_script(keys=[budget_key], args=[delta_cost, delta_tokens])
+        try:
+            await self._reconcile_script(keys=[budget_key], args=[delta_cost, delta_tokens])
+        except Exception:
+            pass

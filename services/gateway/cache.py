@@ -125,10 +125,13 @@ class SemanticCache:
 
         # 1. L1 Redis exact canonical lookup
         if self._redis is not None:
-            raw = await self._redis.get(l1_key)
-            if raw:
-                await self._redis.incr("tomato:metrics:cache_hits")
-                return CacheHit(tier="L1", response_json=orjson.loads(raw), similarity=1.0), None, 0.0
+            try:
+                raw = await self._redis.get(l1_key)
+                if raw:
+                    await self._redis.incr("tomato:metrics:cache_hits")
+                    return CacheHit(tier="L1", response_json=orjson.loads(raw), similarity=1.0), None, 0.0
+            except Exception:
+                pass
 
         # 2. Compute local 384-dim ONNX embedding
         t_emb0 = time.perf_counter()
@@ -220,7 +223,10 @@ class SemanticCache:
             messages=messages,
         )
         if self._redis is not None:
-            await self._redis.set(l1_key, orjson.dumps(response_json), ex=self.ttl_seconds)
+            try:
+                await self._redis.set(l1_key, orjson.dumps(response_json), ex=self.ttl_seconds)
+            except Exception:
+                pass
 
         if embedding is None:
             embedding = await self._embedder.embed(canonical_query_text(messages))
