@@ -168,7 +168,10 @@ class SemanticCache:
                 )
             if row and float(row["sim"]) >= self.threshold:
                 if self._redis is not None:
-                    await self._redis.incr("tomato:metrics:cache_hits")
+                    try:
+                        await self._redis.incr("tomato:metrics:cache_hits")
+                    except Exception:
+                        pass
                 resp_obj = row["response_json"]
                 if isinstance(resp_obj, str):
                     resp_obj = orjson.loads(resp_obj)
@@ -197,7 +200,10 @@ class SemanticCache:
                 return CacheHit(tier="L2", response_json=best_entry["response_json"], similarity=best_sim), embedding, embed_ms
 
         if self._redis is not None:
-            await self._redis.incr("tomato:metrics:cache_misses")
+            try:
+                await self._redis.incr("tomato:metrics:cache_misses")
+            except Exception:
+                pass
         return None, embedding, embed_ms
 
     async def store(
