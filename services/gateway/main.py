@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hmac
 import time
 import uuid
 from collections import defaultdict, deque
@@ -178,6 +179,22 @@ def create_app(
             )
         return team
 
+    def _require_admin(req: Request, authorization: str | None) -> None:
+        st = _state(req)
+        if not st.settings.require_admin_auth:
+            return
+        if not authorization or not authorization.startswith("Bearer "):
+            raise HTTPException(
+                status_code=401,
+                detail={"error": {"message": "Missing admin Bearer token", "type": "authentication_error", "code": "admin_auth_required"}},
+            )
+        token = authorization[7:].strip()
+        if not hmac.compare_digest(token, st.settings.admin_secret_token):
+            raise HTTPException(
+                status_code=401,
+                detail={"error": {"message": "Invalid admin Bearer token", "type": "authentication_error", "code": "invalid_admin_token"}},
+            )
+
     @app.get("/health")
     @app.get("/api/health")
     async def health(req: Request, deep: bool = Query(default=False)) -> dict[str, Any]:
@@ -207,8 +224,9 @@ def create_app(
         return result
 
     @app.post("/mcp")
-    async def mcp_jsonrpc(body: dict[str, Any]) -> dict[str, Any]:
+    async def mcp_jsonrpc(req: Request, body: dict[str, Any], authorization: str | None = Header(default=None)) -> dict[str, Any]:
         """Read-only JSON-RPC 2.0 endpoint exposing MCP platform intelligence tools."""
+        _require_admin(req, authorization)
         rpc_id = body.get("id")
         method = body.get("method", "")
         params = body.get("params") or {}
@@ -323,7 +341,8 @@ def create_app(
         }
 
     @app.get("/api/teams")
-    async def list_teams(req: Request) -> dict[str, Any]:
+    async def list_teams(req: Request, authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        _require_admin(req, authorization)
         st = _state(req)
         records = await st.team_store.list_teams()
         teams = [
@@ -343,7 +362,8 @@ def create_app(
         return {"teams": teams}
 
     @app.patch("/api/teams/{team_id}")
-    async def update_team(req: Request, team_id: str, body: dict[str, Any]) -> dict[str, Any]:
+    async def update_team(req: Request, team_id: str, body: dict[str, Any], authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        _require_admin(req, authorization)
         st = _state(req)
         team = st.team_store._by_id.get(team_id)
         if team is None:
@@ -382,11 +402,13 @@ def create_app(
         return {"status": "updated", "team_id": team.id}
 
     @app.get("/api/prompts")
-    async def list_prompts(req: Request) -> dict[str, Any]:
+    async def list_prompts(req: Request, authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        _require_admin(req, authorization)
         return {"prompts": [p.model_dump() for p in _state(req).prompt_registry.list_all()]}
 
     @app.post("/api/prompts")
-    async def create_prompt(req: Request, body: dict[str, Any]) -> dict[str, Any]:
+    async def create_prompt(req: Request, body: dict[str, Any], authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        _require_admin(req, authorization)
         pt = await _state(req).prompt_registry.create_prompt(
             name=str(body["name"]),
             template=str(body["template"]),
@@ -395,40 +417,52 @@ def create_app(
         return pt.model_dump()
 
     @app.post("/api/prompts/{name}/{version}/promote")
-    async def promote_prompt(req: Request, name: str, version: int) -> dict[str, Any]:
+    async def promote_prompt(req: Request, name: str, version: int, authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        _require_admin(req, authorization)
         pt = await _state(req).prompt_registry.promote(name, version)
         if pt is None:
             raise HTTPException(status_code=404, detail="Prompt version not found")
         return pt.model_dump()
 
     @app.get("/api/evals/runs")
-    async def list_eval_runs(req: Request) -> dict[str, Any]:
+    async def list_eval_runs(req: Request, authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        _require_admin(req, authorization)
         return {"runs": [r.model_dump() for r in _state(req).eval_runner.runs.values()]}
 
     @app.post("/api/evals/run")
-    async def trigger_eval_run(req: Request, body: dict[str, Any]) -> dict[str, Any]:
+    async def trigger_eval_run(req: Request, body: dict[str, Any], authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        _require_admin(req, authorization)
         st = _state(req)
         items = [EvalItem(**it) for it in body["items"]]
         cands = resolve_candidates(body.get("model", "auto"), "cheapest", st.provider_client)
-        cand = cands[0]
+        if not cands:
+            raise HTTPException(status_code=503, detail="No configured LLM providers available")
 
         async def invoke_fn(rendered: str, model_id: str) -> tuple[str, float, int]:
-            t0 = time.perf_counter()
-            data, lat_ms = await st.provider_client.chat_completion(
-                cand.provider,
-                model_id or cand.model,
-                {"messages": [{"role": "user", "content": rendered}], "temperature": 0.0, "max_tokens": 256},
-            )
-            txt = str((data.get("choices") or [{}])[0].get("message", {}).get("content", ""))
-            u = data.get("usage") or {}
-            c_micro = compute_cost_micro_inr(model_id or cand.model, int(u.get("prompt_tokens") or 10), int(u.get("completion_tokens") or 10))
-            return txt, lat_ms or (time.perf_counter() - t0) * 1000.0, c_micro
+            last_err: str | None = None
+            for idx, cand in enumerate(cands):
+                target_model = model_id if (idx == 0 and model_id and model_id != "auto") else cand.model
+                t0 = time.perf_counter()
+                try:
+                    data, lat_ms = await st.provider_client.chat_completion(
+                        cand.provider,
+                        target_model,
+                        {"messages": [{"role": "user", "content": rendered}], "temperature": 0.0, "max_tokens": 256},
+                    )
+                    txt = str((data.get("choices") or [{}])[0].get("message", {}).get("content", ""))
+                    u = data.get("usage") or {}
+                    c_micro = compute_cost_micro_inr(target_model, int(u.get("prompt_tokens") or 10), int(u.get("completion_tokens") or 10))
+                    return txt, lat_ms or (time.perf_counter() - t0) * 1000.0, c_micro
+                except Exception as exc:
+                    last_err = f"{cand.provider}: {exc}"
+                    continue
+            raise HTTPException(status_code=502, detail=f"All eval providers failed: {last_err}")
 
         summary = await st.eval_runner.run_eval(
             name=str(body.get("name", "eval-run")),
             prompt_name=str(body["prompt_name"]),
             prompt_version=int(body["prompt_version"]),
-            model=str(body.get("model") or cand.model),
+            model=str(body.get("model") or cands[0].model),
             dataset=items,
             invoke_fn=invoke_fn,
         )
@@ -689,8 +723,20 @@ def create_app(
 
         # M3: Atomic Budget & RPM Reservation
         minute_bucket = int(time.time() // 60)
-        reservation = await st.budget.reserve(team, minute_bucket, est_cost_micro, est_tokens)
+        reservation = await st.budget.reserve(
+            team,
+            minute_bucket,
+            est_cost_micro,
+            est_tokens,
+            fail_closed=st.settings.budget_fail_closed,
+        )
         if not reservation.allowed:
+            if reservation.reason == "budget_backend_unavailable":
+                return ORJSONResponse(
+                    status_code=503,
+                    headers={"Retry-After": "5"},
+                    content={"error": {"message": "Budget backend unavailable (fail-closed)", "type": "service_unavailable", "code": "budget_backend_unavailable"}},
+                )
             headers = {"Retry-After": str(max(1, reservation.retry_after))} if reservation.reason == "rate_limit_exceeded" else {}
             lat_ms = (time.perf_counter() - t_start) * 1000.0
             st.telemetry.emit_nowait(

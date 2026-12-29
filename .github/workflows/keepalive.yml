@@ -1,15 +1,22 @@
-name: Keep-Alive Health Ping
+name: Keep-Alive & Daily 10 AM IST Contract Audit
 
 on:
   schedule:
-    - cron: "0 6 * * *"
+    - cron: "30 4 * * *" # 10:00 AM IST daily
   workflow_dispatch:
 
 jobs:
-  ping:
+  audit:
     runs-on: ubuntu-latest
     steps:
-      - name: Ping Cloud Run deep health (Postgres + Redis)
+      - name: Verify Cloud Run Deep Health, Eval Providers, MCP & Vercel Frontend
         run: |
-          curl -fsS "https://tomato-gateway-261859968043.asia-south1.run.app/api/health?deep=true" | head -c 500
-          echo ""
+          set -e
+          GW="https://tomato-gateway-261859968043.asia-south1.run.app"
+          FE="https://web-five-ruddy-46.vercel.app"
+          curl -fsS "${GW}/health?deep=true" | grep -q '"redis_mode":"enforcing"'
+          curl -fsS "${GW}/api/eval/providers" | grep -q '"groq"'
+          curl -fsS -X POST "${GW}/mcp" -H "Content-Type: application/json" \
+            -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_provider_health","arguments":{}}}' \
+            | grep -q '"CLOSED"'
+          curl -fsSI "${FE}" | head -n 1

@@ -46,8 +46,10 @@ class Settings(BaseSettings):
     semantic_cache_ttl_seconds: int = 86400
     embedding_model: str = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
 
-    # Admin
+    # Admin & Production Hardening
     admin_secret_token: str = "dev-admin-secret"
+    require_admin_auth: bool = False
+    budget_fail_closed: bool = False
 
 
 # Micro-INR cost per 1M tokens (1 INR = 1_000_000 micro_inr)
@@ -59,6 +61,8 @@ MODEL_PRICING_MICRO_INR_PER_1M: dict[str, tuple[int, int]] = {
     "gemini-2.5-flash": (12_750_000, 51_000_000),         # ~$0.15 / $0.60 per 1M
     "openai/gpt-oss-20b": (8_500_000, 25_500_000),
     "openai/gpt-oss-120b": (12_750_000, 51_000_000),
+    "meta-llama/llama-3.1-8b-instruct": (4_250_000, 6_800_000),
+    "meta-llama/llama-3.3-70b-instruct": (50_150_000, 67_150_000),
 }
 
 

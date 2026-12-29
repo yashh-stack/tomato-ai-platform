@@ -128,8 +128,13 @@ class BudgetEnforcer:
         minute_bucket: int,
         est_cost_micro_inr: int,
         est_tokens: int,
+        *,
+        fail_closed: bool = False,
     ) -> BudgetReservation:
         if self._redis is None:
+            if fail_closed:
+                self.mode = "fail_closed_unavailable"
+                return BudgetReservation(False, "budget_backend_unavailable", 5, est_cost_micro_inr, est_tokens)
             return BudgetReservation(True, "ok", 0, est_cost_micro_inr, est_tokens)
 
         self._ensure_scripts()
@@ -158,6 +163,9 @@ class BudgetEnforcer:
             self.mode = "enforcing"
             return BudgetReservation(ok, reason, retry_after, est_cost_micro_inr, est_tokens)
         except Exception:
+            if fail_closed:
+                self.mode = "fail_closed_unavailable"
+                return BudgetReservation(False, "budget_backend_unavailable", 5, est_cost_micro_inr, est_tokens)
             # Fail-open to allow request if Redis is unavailable/quota-exceeded
             self.mode = "degraded_fail_open"
             return BudgetReservation(True, "ok", 0, est_cost_micro_inr, est_tokens)

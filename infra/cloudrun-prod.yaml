@@ -1,0 +1,51 @@
+apiVersion: serving.knative.dev/v1
+kind: Service
+metadata:
+  name: tomato-gateway
+  annotations:
+    run.googleapis.com/ingress: all
+spec:
+  template:
+    metadata:
+      annotations:
+        autoscaling.knative.dev/minScale: "1"
+        autoscaling.knative.dev/maxScale: "5"
+    spec:
+      containerConcurrency: 80
+      timeoutSeconds: 60
+      containers:
+        - image: asia-south1-docker.pkg.dev/PROJECT_ID/tomato/tomato-gateway:latest
+          env:
+            - name: ENVIRONMENT
+              value: "production"
+            - name: REQUIRE_ADMIN_AUTH
+              value: "true"
+            - name: BUDGET_FAIL_CLOSED
+              value: "true"
+            - name: ENABLE_EVAL_HOOKS
+              value: "false"
+            - name: ADMIN_SECRET_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: tomato-admin-secret
+                  key: latest
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: tomato-database-url
+                  key: latest
+            - name: REDIS_URL
+              valueFrom:
+                secretKeyRef:
+                  name: tomato-redis-url
+                  key: latest
+            - name: GROQ_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: tomato-groq-api-key
+                  key: latest
+            - name: OPENROUTER_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: tomato-openrouter-api-key
+                  key: latest
